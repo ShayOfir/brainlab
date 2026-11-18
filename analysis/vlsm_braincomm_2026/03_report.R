@@ -76,7 +76,11 @@ x1  <- S[1, 4] + seq_len(dim(ref)[1]) - 1; y1 <- S[2, 4] + seq_len(dim(ref)[2]) 
 COL <- list(smatt = '#2f6bff', rstx = '#d633ff')           # S-MATT blue, CRP-RSTx magenta
 hot <- colorRampPalette(c('#ff2a00', '#ff8c00', '#ffff00'))(64)
 tract_layers <- list(list(img = smatt_any, type = 'tract', col = COL$smatt),
-                     list(img = rstx,      type = 'tract', col = COL$rstx))
+                     list(img = rstx,      type = 'tract', col = COL$rstx),
+                     list(img = mask,      type = 'mask',  col = 'black'))   # analysed region (>= 20 % lesion overlap)
+LABEL <- c(II.FLEX.I = 'Index finger individuation, flexion', II.EXT.I = 'Index finger individuation, extension',
+           nMVF.FLEX.I = 'Index finger force (nMVF), flexion', nMVF.EXT.I = 'Index finger force (nMVF), extension',
+           II = 'Individuation', nMVF = 'Force')
 dir.create(file.path(out, 'figures'), showWarnings = FALSE)
 unlink(list.files(file.path(out, 'figures'), full.names = TRUE))
 
@@ -88,7 +92,9 @@ draw_slice <- function(zmm, layers, xlim = range(x1), ylim = range(y1), title = 
   jx <- x1 >= xlim[1] & x1 <= xlim[2]; jy <- y1 >= ylim[1] & y1 <= ylim[2]
   for (L in layers) {
     m <- L$img[jx, jy, s] * 1
-    if (L$type == 'tract') {
+    if (L$type == 'mask') {
+      contour(x1[jx], y1[jy], m, levels = .5, add = TRUE, drawlabels = FALSE, col = L$col, lwd = 1.6, lty = 2)
+    } else if (L$type == 'tract') {
       f <- m; f[f <= 0] <- NA
       if (any(!is.na(f))) image(x1[jx], y1[jy], f, col = adjustcolor(L$col, 0.35), zlim = c(.5, 1.5), add = TRUE)
       contour(x1[jx], y1[jy], m, levels = .5, add = TRUE, drawlabels = FALSE, col = L$col, lwd = 1.2)
@@ -104,8 +110,9 @@ draw_slice <- function(zmm, layers, xlim = range(x1), ylim = range(y1), title = 
 zoom <- function(cx, cy, half) list(x = c(cx - half, cx + half), y = c(cy - half, cy + half))
 legend_strip <- function(extra = NULL) {
   par(mar = c(0, 0, 0, 0)); plot.new()
-  lab <- c('S-MATT (CST)', 'CRP-RSTx', names(extra)); col <- c(adjustcolor(COL$smatt, .6), adjustcolor(COL$rstx, .6), extra)
-  legend('center', lab, fill = col, border = NA, horiz = TRUE, bty = 'n', text.col = 'white', cex = .9)
+  lab <- c('CST (S-MATT)', 'CRP-RSTx', names(extra)); col <- c(adjustcolor(COL$smatt, .6), adjustcolor(COL$rstx, .6), extra)
+  legend('left', lab, fill = col, border = NA, horiz = TRUE, bty = 'n', text.col = 'white', cex = .85)
+  legend('right', 'analysed region', lty = 2, lwd = 1.6, col = 'grey70', bty = 'n', text.col = 'white', cex = .85)
 }
 
 # --- 1. clusters
@@ -134,7 +141,7 @@ for (b in BEH) {
     layout(matrix(c(1, 2, 3, 3), 2, byrow = TRUE), heights = c(1, .09)); par(mar = c(0, 0, 1.4, 0), bg = 'black')
     lay <- c(tract_layers, list(list(img = (C == k) * z, type = 'fill', col = hot, zlim = c(0, max(z)))))
     zm <- zoom(pm[1], pm[2], 25)
-    draw_slice(pm[3], lay, title = sprintf('%s cluster %d  |  z = %d mm', b, r, pm[3]))
+    draw_slice(pm[3], lay, title = sprintf('%s, cluster %d  |  z = %d mm', LABEL[[b]], r, pm[3]))
     rect(zm$x[1], zm$y[1], zm$x[2], zm$y[2], border = 'white', lty = 2)
     draw_slice(pm[3], lay, zm$x, zm$y, title = 'zoom (50 mm)')
     legend_strip(c(`z-map` = '#ff8c00'))
@@ -180,7 +187,8 @@ conj_one <- function(a, b, A, B, nm, tag) {
     rect(zm$x[1], zm$y[1], zm$x[2], zm$y[2], border = 'white', lty = 2)
     draw_slice(c0[3], lay, zm$x, zm$y, title = 'zoom (40 mm)')
   }
-  legend_strip(setNames(CJCOL, c(paste(A, 'only'), paste(B, 'only'), 'both')))
+  short <- function(n) sub('Index finger ', '', LABEL[[n]])
+  legend_strip(setNames(CJCOL, c(paste(short(A), 'only'), paste(short(B), 'only'), 'both')))
   dev.off()
   list(row = row, long = long, fig = fn)
 }
@@ -216,7 +224,8 @@ write.csv(conj,      file.path(out, 'conjunctions_BMfast_p01.csv'), row.names = 
 write.csv(conj_long, file.path(out, 'conjunctions_BMfast_p01_structures_long.csv'), row.names = FALSE)
 write.csv(involve,   file.path(out, 'clusters10plus_SMATT_CRPRSTx_involvement.csv'), row.names = FALSE)
 saveRDS(list(clusters = clusters, cl_long = cl_long, cl_figs = cl_figs, conj = conj, conj_long = conj_long,
-             cj_figs = cj_figs, involve = involve, corr_vox = corr_vox, n_mask = sum(mask), min_cluster = MIN_CLUSTER),
+             cj_figs = cj_figs, involve = involve, corr_vox = corr_vox, n_mask = sum(mask), min_cluster = MIN_CLUSTER,
+             label = LABEL),
         file.path(out, 'report_data.rds'))
 rmarkdown::render('/shared/analysis/vlsm_braincomm_2026/report.Rmd', output_dir = out,
                   params = list(dir = out), quiet = TRUE)

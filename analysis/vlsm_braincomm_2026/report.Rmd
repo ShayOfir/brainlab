@@ -1,5 +1,6 @@
 ---
-title: "VLSM — index-finger individuation and force (Brain Communications)"
+title: "Lesion mapping of index-finger individuation and force"
+subtitle: "Voxel-based lesion–symptom mapping for the Brain Communications manuscript"
 date: "`r Sys.Date()`"
 output:
   html_document:
@@ -16,99 +17,154 @@ b <- read.csv(file.path(params$dir, 'behavior.csv'))
 si <- readLines(file.path(params$dir, 'sessionInfo.txt'))
 img <- function(f) cat(sprintf('\n![](%s)\n\n', knitr::image_uri(f)))
 bold <- function(df, rows) { df[rows, ] <- lapply(df[rows, ], function(x) ifelse(nzchar(as.character(x)), paste0('**', x, '**'), x)); df }
+L <- d$label; lab <- function(x) unname(ifelse(x %in% names(L), L[x], x))
+# full names inside composite strings ("II.FLEX.I vs II.EXT.I", "II only", ...)
+relabel <- function(s) {   # two passes via placeholders, so 'nMVF' inside a new label is not replaced again
+  ks <- names(L)[order(-nchar(names(L)))]
+  for (i in seq_along(ks)) s <- gsub(ks[i], sprintf('@%d@', i), s, fixed = TRUE)
+  for (i in seq_along(ks)) s <- gsub(sprintf('@%d@', i), L[[ks[i]]], s, fixed = TRUE)
+  s
+}
 N <- d$min_cluster
+nF <- sum(!is.na(b$nMVF.FLEX.I))
 ```
 
-## Design
+## What was done
 
-* **Cohort:** `r nrow(b)` subacute stroke patients (`r sum(b$side=="L")` left, `r sum(b$side=="R")` right lesions); right lesions flipped to the left (`norm.lesions.1mm_flipped_left`, MNI 1 mm).
-* **Behaviour (index finger, paretic hand):** mean of the two baseline sessions (phase 0, 1) of `pre_kinematics_2.4.26.csv` (Experiment 3 data).
-  `II.FLEX.I`, `II.EXT.I` = individuation index (n = `r nrow(b)`); `nMVF.FLEX.I`, `nMVF.EXT.I` = paretic MVC ÷ |non-paretic MVC| (`MVCData.csv`, Session 4; n = `r sum(!is.na(b$nMVF.FLEX.I))`, patient 102 has no non-paretic MVC).
-* **Voxel inclusion:** lesioned in ≥ 20 % (and ≤ 80 %) of patients: `r format(d$n_mask, big.mark = ',')` voxels; binary lesions; unique patches (LESYMAP).
-* **Test:** BMfast (Brunner–Munzel, LESYMAP `lsm_BMfast`), one-tailed (lesioned < spared).
-* **Thresholds:** p < 0.01 uncorrected; p < 0.05 FDR; p < 0.05 FWER by permutation (v = 10, 1000 permutations).
-  **No voxel survived FDR or FWERperm for any behaviour**; all results below are p < 0.01 uncorrected.
-* **Clusters:** 26-connected components of the thresholded z-map. **Clusters of ≥ `r N` voxels are shown in bold** (main clusters); smaller clusters are exploratory.
-* **Structures:** left S-MATT tracts (CST sectors from M1, S1, PMd, PMv, SMA, preSMA), CRP-RSTx (exclusive cortico-reticulo-spinal tract, no CST overlap, as in the manuscript), XTRACT (1 mm).
-* **Software:** brainlab branch `vlsm-braincomm-2026`, Docker `shayofirgeva/brainlab`, LESYMAP 0.0.0.9221; seed 20261118.
-* **Figures:** radiological convention (patient left, the lesioned side, on the image right; R/L marked), background `spm152_hi_res` (0.74 mm). S-MATT = blue, CRP-RSTx = magenta (translucent fill + outline).
+We asked which parts of the damaged hemisphere are linked to two aspects of index-finger control after stroke:
 
-## Clusters per behaviour (BMfast, p < 0.01)
+* **Index finger individuation** — how well the index finger can move on its own without the other fingers moving with it, measured separately for **flexion** and **extension**.
+* **Index finger force** — maximal voluntary force of the paretic index finger, divided by the force of the same finger on the non-paretic hand (1 = equal to the healthy hand), again for **flexion** and **extension**.
 
-Counts are voxels of the cluster inside each structure. S-MATT sectors overlap each other, so the per-tract counts can add up to more than "S-MATT (any)".
+For every voxel of the brain we compared patients whose lesion included that voxel with patients whose lesion spared it. A voxel is reported when patients with damage there performed worse.
+
+### Cohort
+
+* **`r nrow(b)` patients in the subacute phase after stroke**: `r sum(b$side == "L")` with a left-hemisphere lesion and `r sum(b$side == "R")` with a right-hemisphere lesion.
+* Right-hemisphere lesions were mirrored onto the left hemisphere, so all lesions are analysed on the **left side**.
+* Scores are from the paretic hand, averaged over the two baseline sessions (the same data as Experiment 3 of the manuscript).
+* Individuation: all `r nrow(b)` patients. Force: `r nF` patients (one patient had no measurement of the non-paretic hand).
+
+### Region analysed (dashed black outline)
+
+A voxel can only be tested if enough patients have, and enough do not have, a lesion there. We analysed only voxels **lesioned in at least 20 % of the patients** (and spared in at least 20 %). This region of interest covers `r format(d$n_mask, big.mark = ',')` voxels (`r round(d$n_mask / 1000, 1)` cm³) in the left hemisphere and is drawn as a **dashed black line in every figure**. Nothing outside this outline was tested, so the absence of findings there means "not tested", not "not involved".
+
+### Reading the figures
+
+* Brain slices are shown in **radiological convention**: the patient's left hemisphere (where all lesions are) is on the **right side of the image** (R and L are marked).
+* **Blue** = corticospinal tract (CST), shown as its six sectors from the S-MATT atlas (from M1, S1, PMd, PMv, SMA, pre-SMA).
+* **Magenta** = cortico-reticulo-spinal tract (CRP-RSTx), the part that does not overlap the CST, as defined in the manuscript.
+* **Red → yellow** = voxels linked to the behaviour (stronger association = yellower).
+* Each figure shows the whole slice and an enlarged view of the boxed area.
+
+### How strong is the evidence?
+
+We used three thresholds. **No voxel passed either of the two thresholds that correct for testing many voxels** (false discovery rate, and family-wise error by permutation) for any of the four measures. All findings below come from the lenient, uncorrected threshold (p < 0.01) and should be read as **exploratory**. Clusters of **`r N` voxels or more are shown in bold** and treated as the main findings; smaller clusters are listed for completeness.
+
+## Clusters for each measure
+
+A cluster is a group of touching significant voxels. For each cluster we list its size, the strongest effect (peak z) and its position (MNI coordinates, mm), and how many of its voxels fall in each tract. The CST sectors overlap each other, so their counts can add up to more than "CST (any sector)". XTRACT gives the white-matter bundle at the same location.
 
 ```{r, results='asis'}
 for (bh in unique(d$clusters$behavior)) {
-  cat('\n\n###', bh, '\n\n')
+  cat('\n\n###', lab(bh), '\n\n')
   tb <- d$clusters %>% filter(behavior == bh)
   main <- tb$main
   tb <- tb %>% select(cluster, voxels, peak_z, peak_MNI, S_MATT_any, S_MATT, CRP_RSTx, XTRACT)
-  print(knitr::kable(bold(tb, main), col.names = c('Cluster', 'Voxels', 'Peak z', 'Peak MNI (x, y, z)', 'S-MATT (any)', 'S-MATT sectors', 'CRP-RSTx', 'XTRACT')))
+  print(knitr::kable(bold(tb, main), col.names = c('Cluster', 'Voxels', 'Peak z', 'Peak (x, y, z mm)', 'CST (any sector)', 'CST sectors', 'CRP-RSTx', 'XTRACT bundle')))
   for (k in tb$cluster) {
-    cat(sprintf('\n\n%s (representative slice through the peak)\n', if (main[k]) sprintf('**Cluster %d — main**', k) else sprintf('Cluster %d — exploratory', k)))
+    cat(sprintf('\n\n%s — slice through the peak\n', if (main[k]) sprintf('**Cluster %d (main)**', k) else sprintf('Cluster %d (exploratory)', k)))
     img(d$cl_figs[[sprintf('%s_c%d', bh, k)]])
   }
 }
 ```
 
-## Conjunctions (all significant voxels)
+## Do the maps overlap?
 
-Individuation (II) = II.FLEX.I ∪ II.EXT.I; force (nMVF) = nMVF.FLEX.I ∪ nMVF.EXT.I. Dice = 2·overlap / (A + B).
-NIfTI images (`conjunctions/`): **1 = A only, 2 = B only, 3 = both** (red, green, yellow in the figures).
+Here the significant voxels of different maps are compared. For individuation versus force, flexion and extension are pooled within each measure. "Dice" summarises overlap: 0 = none, 1 = identical. In the figures, **red** = only the first measure, **green** = only the second, **yellow** = both.
 
 ```{r}
-cols <- c('Voxel set', 'Comparison', 'A voxels', 'B voxels', 'Overlap', 'A only', 'B only', 'Union', 'Dice', 'Overlap voxel (MNI)', 'NIfTI')
-knitr::kable(d$conj %>% select(set, comparison, A_voxels, B_voxels, overlap, A_only, B_only, union, dice, overlap_MNI, nifti), col.names = cols)
+cj <- d$conj %>% mutate(comparison = relabel(as.character(comparison)), set = ifelse(set == 'all voxels', 'all clusters', paste('main clusters only (≥', N, 'voxels)')))
+knitr::kable(cj %>% select(comparison, set, A_voxels, B_voxels, overlap, A_only, B_only, dice),
+             col.names = c('Comparison', 'Clusters used', 'Voxels, first', 'Voxels, second', 'Shared', 'First only', 'Second only', 'Dice'))
 ```
 
-### Where the overlapping and distinct voxels are
+### Where the shared and distinct voxels are
 
 ```{r}
-knitr::kable(d$conj_long %>% group_by(set, comparison, part) %>% summarise(
-  `S-MATT / CRP-RSTx` = paste(paste(sub('S-MATT ', '', structure[system != 'XTRACT']), voxels[system != 'XTRACT']), collapse = '; '),
-  XTRACT = paste(paste(structure[system == 'XTRACT'], voxels[system == 'XTRACT']), collapse = '; '), .groups = 'drop'))
+knitr::kable(d$conj_long %>% mutate(comparison = relabel(as.character(comparison)), part = relabel(as.character(part)),
+                                    set = ifelse(set == 'all voxels', 'all clusters', 'main clusters')) %>%
+  group_by(comparison, set, part) %>% summarise(
+  `CST / CRP-RSTx` = paste(paste(sub('S-MATT ', 'CST ', structure[system != 'XTRACT']), voxels[system != 'XTRACT']), collapse = '; '),
+  `XTRACT bundle` = paste(paste(structure[system == 'XTRACT'], voxels[system == 'XTRACT']), collapse = '; '), .groups = 'drop'),
+  col.names = c('Comparison', 'Clusters used', 'Voxels', 'CST / CRP-RSTx', 'XTRACT bundle'))
 ```
 
 ```{r, results='asis'}
-for (i in seq_along(d$cj_figs)) { cat('\n\n###', d$conj$comparison[i], '—', d$conj$set[i], '\n'); img(d$cj_figs[[i]]) }
+for (i in seq_along(d$cj_figs)) { cat('\n\n###', relabel(as.character(d$conj$comparison[i])), if (d$conj$set[i] != 'all voxels') '(main clusters only)' else '', '\n'); img(d$cj_figs[[i]]) }
 ```
 
-## Answer: are the main II and nMVF clusters distinct, and how much do they involve S-MATT (CST) and CRP-RSTx?
+## Main question: are the individuation and force clusters distinct, and which tracts do they involve?
 
 ```{r}
 q <- d$conj %>% filter(set != 'all voxels')
 iv <- d$involve
+cl <- function(m) relabel(gsub(' c([0-9]+)', ', cluster \\1', iv$clusters[iv$measure == m]))
 ```
 
-Only clusters of ≥ `r N` voxels, flexion and extension pooled per measure:
-II = `r iv$clusters[iv$measure == 'II']` (`r iv$voxels[iv$measure == 'II']` voxels);
-nMVF = `r iv$clusters[iv$measure == 'nMVF']` (`r iv$voxels[iv$measure == 'nMVF']` voxels).
+Only the main clusters (≥ `r N` voxels) are considered, with flexion and extension pooled within each measure:
 
-**Distinctness.** The two sets share **`r q$overlap` voxels** (Dice = `r q$dice`); `r q$A_only` II voxels and `r q$B_only` nMVF voxels are distinct.
-`r if (q$overlap == 0) 'The main individuation and force clusters are therefore completely distinct (no shared voxel), not merely partially distinct.' else 'The main clusters are therefore partially distinct.'`
+* **Individuation:** `r cl('II')` — `r iv$voxels[iv$measure == 'II']` voxels.
+* **Force:** `r cl('nMVF')` — `r iv$voxels[iv$measure == 'nMVF']` voxels.
 
-**Involvement of S-MATT (CST) and CRP-RSTx:**
+**Are they distinct?** The two share **`r q$overlap` voxels** (Dice = `r q$dice`); `r q$A_only` individuation voxels and `r q$B_only` force voxels are separate.
+`r if (q$overlap == 0) 'The main individuation and force clusters are therefore **completely distinct**, not only partially.' else 'The main clusters are therefore **partially distinct**.'`
+
+**Which tracts do they involve?**
 
 ```{r}
-knitr::kable(iv %>% select(measure, voxels, S_MATT_any, S_MATT_pct, S_MATT_tracts, CRP_RSTx, CRP_RSTx_pct, both_SMATT_and_RSTx, neither, neither_pct),
-             col.names = c('Measure', 'Voxels', 'S-MATT (any)', 'S-MATT %', 'S-MATT sectors', 'CRP-RSTx', 'CRP-RSTx %', 'In both', 'Neither', 'Neither %'))
+knitr::kable(iv %>% mutate(measure = lab(measure)) %>%
+               select(measure, voxels, S_MATT_any, S_MATT_pct, S_MATT_tracts, CRP_RSTx, CRP_RSTx_pct, neither, neither_pct),
+             col.names = c('Measure', 'Voxels', 'CST', 'CST %', 'CST sectors', 'CRP-RSTx', 'CRP-RSTx %', 'Neither', 'Neither %'))
 ```
 
 ```{r, results='asis'}
-for (i in seq_len(nrow(iv))) cat(sprintf('* **%s:** %d of %d voxels (%.1f %%) lie in CRP-RSTx and %d (%.1f %%) in S-MATT%s; %d (%.1f %%) are in neither.\n',
-  iv$measure[i], iv$CRP_RSTx[i], iv$voxels[i], iv$CRP_RSTx_pct[i], iv$S_MATT_any[i], iv$S_MATT_pct[i],
-  if (!is.na(iv$S_MATT_tracts[i]) && nzchar(as.character(iv$S_MATT_tracts[i]))) paste0(' (', iv$S_MATT_tracts[i], ')') else '', iv$neither[i], iv$neither_pct[i]))
+for (i in seq_len(nrow(iv))) cat(sprintf('* **%s:** %d of %d voxels (%.0f %%) are in the CRP-RSTx and %d (%.0f %%) in the CST%s; %d (%.0f %%) are in neither tract.\n',
+  lab(iv$measure[i]), iv$CRP_RSTx[i], iv$voxels[i], iv$CRP_RSTx_pct[i], iv$S_MATT_any[i], iv$S_MATT_pct[i],
+  if (!is.na(iv$S_MATT_tracts[i]) && nzchar(as.character(iv$S_MATT_tracts[i]))) paste0(' (sectors: ', iv$S_MATT_tracts[i], ')') else '',
+  iv$neither[i], iv$neither_pct[i]))
 ```
 
-Caveat: these clusters are significant only at p < 0.01 uncorrected (nothing survives FDR or FWERperm), so the distinction is descriptive, not a statistical test of a difference between the two maps.
+Caveat: these clusters pass only the uncorrected threshold, so this comparison describes where the clusters lie; it is not a statistical test that the two maps differ.
 
-## Files
+## Appendix: technical details
 
-* Z-maps: `results/<cohort>/<behaviour>/BMfast_FWER=_none_p=_1.0%_v=_1/zmap_img.nii.gz`
-* Conjunction NIfTI: `conjunctions/conj_*.nii.gz` (1 = A only, 2 = B only, 3 = both)
-* Tables: `clusters_BMfast_p01.csv`, `clusters_BMfast_p01_structures_long.csv`, `conjunctions_BMfast_p01.csv`, `conjunctions_BMfast_p01_structures_long.csv`, `clusters10plus_SMATT_CRPRSTx_involvement.csv`
+**Behavioural variables.** Data file `pre_kinematics_2.4.26.csv`, phases 0 and 1 averaged; stroke group only, paretic hand. Individuation: `II.FLEX.I`, `II.EXT.I`. Force: `nMVF.FLEX.I` = `MVC.FLEX.I` ÷ |non-paretic MVC| and `nMVF.EXT.I` likewise (non-paretic MVC from `MVCData.csv`, Session 4, Paretic = 2, Finger = 2). Patient 102 has no non-paretic MVC. Table: `behavior.csv`.
 
-<details><summary>sessionInfo</summary>
+**Lesions.** Binary lesion masks in MNI space, 1 mm (`norm.lesions.1mm_flipped_left`; right lesions mirrored). Voxel inclusion `minSubjectsPerVoxel = 20%` (voxels lesioned in < 20 % or > 80 % of patients are excluded); voxels with identical lesion patterns are grouped into patches (LESYMAP).
+
+**Statistics.** Brunner–Munzel test (LESYMAP `lsm_BMfast`), one-tailed (lesioned < spared); exact permutation p-values for patches lesioned in ≤ 9 patients (20,000 permutations). Thresholds: p < 0.01 uncorrected; p < 0.05 FDR (Benjamini–Hochberg); p < 0.05 FWER by permutation (1000 permutations, v = 10: threshold = 95th percentile of the 10th-largest statistic per permutation, LESYMAP native). Z-maps keep the uncorrected z of surviving voxels. All `r length(d$corr_vox)` corrected maps were empty (`r sum(d$corr_vox)` voxels). A pooled-variance t-test was also run (results files only, not reported). Seed 20261118.
+
+**Clusters and overlap.** 26-connected components of the p < 0.01 maps; main clusters ≥ `r N` voxels. Dice = 2·shared / (A + B).
+
+**Atlases.** S-MATT 1 mm, left hemisphere (`Left-<sector>-S-MATT`); CRP-RSTx = `Left-CRP-RSTx` (exclusive CRP-RST, as used for `SMATT_LL_metrics2.csv`); XTRACT 1 mm. Background: `spm152_hi_res` (0.74 mm).
+
+**Software.** brainlab (`brainlab.R`, branch `vlsm-braincomm-2026`) in Docker image `shayofirgeva/brainlab`; LESYMAP 0.0.0.9221; ANTsR; R with oro.nifti, dplyr, rmarkdown.
+
+**Files** (folder `vlsm_braincomm_2026/`):
+
+| Content | File |
+|---|---|
+| Z-maps (NIfTI) | `results/<cohort>/<measure>/BMfast_FWER=_none_p=_1.0%_v=_1/zmap_img.nii.gz` |
+| Analysed region (NIfTI) | `results/.../mask_img.nii.gz` |
+| Overlap maps (NIfTI; 1 = first only, 2 = second only, 3 = both) | `conjunctions/conj_*.nii.gz` |
+| Clusters | `clusters_BMfast_p01.csv`, `clusters_BMfast_p01_structures_long.csv` |
+| Overlaps | `conjunctions_BMfast_p01.csv`, `conjunctions_BMfast_p01_structures_long.csv` |
+| Main-cluster tract involvement | `clusters10plus_SMATT_CRPRSTx_involvement.csv` |
+
+Variable names used in the files: `II.FLEX.I` / `II.EXT.I` = index finger individuation in flexion / extension; `nMVF.FLEX.I` / `nMVF.EXT.I` = index finger normalised maximal force in flexion / extension; S-MATT = CST sectors; CRP-RSTx = exclusive cortico-reticulo-spinal tract.
+
+<details><summary>R session information</summary>
 ```{r, results='asis'}
 cat('<pre>', paste(si, collapse = '\n'), '</pre>')
 ```
