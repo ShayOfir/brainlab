@@ -76,12 +76,14 @@ for (f in zfiles) {
   cat('figure:', fn, '\n')
   png(fn, width = 200 * length(slices), height = 260, res = 110); par(mfrow = c(1, length(slices)), mar = c(0, 0, 1.2, 0), bg = 'black')
   zr <- c(0, max(z))
+  rad <- function(m) m[nrow(m):1, ]   # radiological: srow_x > 0, so reversing x puts patient left on image right
   for (s in slices) {
-    image(tmpl[, , s], col = gray.colors(64, 0, 1), axes = FALSE, asp = dim(tmpl)[2] / dim(tmpl)[1])
+    image(rad(tmpl[, , s]), col = gray.colors(64, 0, 1), axes = FALSE, asp = dim(tmpl)[2] / dim(tmpl)[1])
     zz <- z[, , s]; zz[zz <= 0] <- NA
-    image(zz, col = hcl.colors(64, 'YlOrRd', rev = TRUE), zlim = zr, add = TRUE)
-    contour(smatt_any[, , s] * 1, levels = .5, add = TRUE, drawlabels = FALSE, col = 'cyan', lwd = .7)
-    contour(rstx[, , s] * 1, levels = .5, add = TRUE, drawlabels = FALSE, col = 'green', lwd = .7)
+    image(rad(zz), col = hcl.colors(64, 'YlOrRd', rev = TRUE), zlim = zr, add = TRUE)
+    contour(rad(smatt_any[, , s] * 1), levels = .5, add = TRUE, drawlabels = FALSE, col = 'cyan', lwd = .7)
+    contour(rad(rstx[, , s] * 1), levels = .5, add = TRUE, drawlabels = FALSE, col = 'green', lwd = .7)
+    text(c(.04, .96), .5, c('R', 'L'), col = 'white', cex = .9, font = 2)
     title(sprintf('z = %d', mni(c(1, 1, s), z)[3]), col.main = 'white', cex.main = .9)
   }
   dev.off(); figs[f] <- fn

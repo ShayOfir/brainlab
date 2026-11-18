@@ -18,7 +18,7 @@ si <- readLines(file.path(params$dir, 'sessionInfo.txt'))
 
 ## Design
 
-* **Cohort:** `r nrow(b)` chronic stroke patients (`r sum(b$side=="L")` left, `r sum(b$side=="R")` right lesions); right lesions flipped to the left (`norm.lesions.1mm_flipped_left`, MNI 1 mm).
+* **Cohort:** `r nrow(b)` subacute stroke patients (`r sum(b$side=="L")` left, `r sum(b$side=="R")` right lesions); right lesions flipped to the left (`norm.lesions.1mm_flipped_left`, MNI 1 mm).
 * **Behaviour (index finger, paretic hand):** mean of the two baseline sessions (phase 0, 1) of `pre_kinematics_2.4.26.csv` (Experiment 3 data).
   `II.FLEX.I`, `II.EXT.I` = individuation index; `nMVF.FLEX.I`, `nMVF.EXT.I` = paretic MVC ÷ |non-paretic MVC| (`MVCData.csv`, Session 4). nMVF: n = `r sum(!is.na(b$nMVF.FLEX.I))` (patient 102 has no non-paretic MVC).
 * **Voxel inclusion:** lesioned in ≥ 20 % of patients (and ≤ 80 %); binary lesions (threshold 0); unique patches (LESYMAP).
@@ -50,7 +50,7 @@ if (nrow(d$labs)) knitr::kable(d$labs %>% group_by(behavior, method, correction,
 
 ## Figures
 
-Axial slices; z-map (yellow–red), S-MATT union outline (cyan), CRP-RSTx outline (green). Only slices containing significant voxels are shown. Neurological convention: image left = patient left (lesioned side).
+Axial slices; z-map (yellow–red), S-MATT union outline (cyan), CRP-RSTx outline (green). Only slices containing significant voxels are shown. Radiological convention: patient left (lesioned side) on the image right; R/L marked on each slice.
 
 ```{r, results='asis'}
 for (f in names(d$figs)) {
