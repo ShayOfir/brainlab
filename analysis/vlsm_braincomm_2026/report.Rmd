@@ -1,5 +1,5 @@
 ---
-title: "VLSM — finger individuation and force (Brain Communications)"
+title: "VLSM — index-finger individuation and force (Brain Communications)"
 date: "`r Sys.Date()`"
 output:
   html_document:
@@ -14,54 +14,64 @@ knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
 library(dplyr); d <- readRDS(file.path(params$dir, 'report_data.rds'))
 b <- read.csv(file.path(params$dir, 'behavior.csv'))
 si <- readLines(file.path(params$dir, 'sessionInfo.txt'))
+img <- function(f) cat(sprintf('\n![](%s)\n\n', knitr::image_uri(f)))
 ```
 
 ## Design
 
 * **Cohort:** `r nrow(b)` subacute stroke patients (`r sum(b$side=="L")` left, `r sum(b$side=="R")` right lesions); right lesions flipped to the left (`norm.lesions.1mm_flipped_left`, MNI 1 mm).
 * **Behaviour (index finger, paretic hand):** mean of the two baseline sessions (phase 0, 1) of `pre_kinematics_2.4.26.csv` (Experiment 3 data).
-  `II.FLEX.I`, `II.EXT.I` = individuation index; `nMVF.FLEX.I`, `nMVF.EXT.I` = paretic MVC ÷ |non-paretic MVC| (`MVCData.csv`, Session 4). nMVF: n = `r sum(!is.na(b$nMVF.FLEX.I))` (patient 102 has no non-paretic MVC).
-* **Voxel inclusion:** lesioned in ≥ 20 % of patients (and ≤ 80 %); binary lesions (threshold 0); unique patches (LESYMAP).
-* **Tests (one-tailed, lesioned < spared):** BMfast (Brunner–Munzel, LESYMAP `lsm_BMfast`) and pooled-variance t-test (LESYMAP `lsm_ttestFast`).
-* **Thresholds:** p < 0.01 uncorrected; p < 0.05 FDR (Benjamini–Hochberg); p < 0.05 FWER by permutation, v = 10 (1000 permutations; threshold = 95th percentile of the 10th-largest statistic).
-  BMfast uses LESYMAP's native FWERperm; for the t-test (no FWERperm in LESYMAP) brainlab applies the same rule. Surviving voxels keep their uncorrected z.
+  `II.FLEX.I`, `II.EXT.I` = individuation index (n = `r nrow(b)`); `nMVF.FLEX.I`, `nMVF.EXT.I` = paretic MVC ÷ |non-paretic MVC| (`MVCData.csv`, Session 4; n = `r sum(!is.na(b$nMVF.FLEX.I))`, patient 102 has no non-paretic MVC).
+* **Voxel inclusion:** lesioned in ≥ 20 % (and ≤ 80 %) of patients: `r format(d$n_mask, big.mark = ',')` voxels; binary lesions; unique patches (LESYMAP).
+* **Test:** BMfast (Brunner–Munzel, LESYMAP `lsm_BMfast`), one-tailed (lesioned < spared).
+* **Thresholds:** p < 0.01 uncorrected; p < 0.05 FDR; p < 0.05 FWER by permutation (v = 10, 1000 permutations).
+  **No voxel survived FDR or FWERperm for any behaviour** (`r sum(d$corr_vox)` voxels in all `r length(d$corr_vox)` corrected maps); all results below are p < 0.01 uncorrected and should be read as exploratory.
+* **Clusters:** 26-connected components of the thresholded z-map. Peak = maximum z (all voxels of a patch share the same z).
+* **Structures:** left S-MATT tracts (M1, S1, PMd, PMv, SMA, preSMA), CRP-RSTx (exclusive CRP-RST, no CST overlap, as in the manuscript), Brainnetome (BNA, 1 mm), XTRACT (1 mm).
 * **Software:** brainlab branch `vlsm-braincomm-2026`, Docker `shayofirgeva/brainlab`, LESYMAP 0.0.0.9221; seed 20261118.
-* **ROIs:** left S-MATT tracts (M1, S1, PMd, PMv, SMA, preSMA), CRP-RST inclusive, CRP-RSTx = exclusive CRP-RST (no CST overlap; `Left-CRP-RSTx`, as used for SMATT_LL_metrics2).
+* **Figures:** radiological convention (patient left, the lesioned side, on the image right; R/L marked). Z-map red→yellow; S-MATT union outline cyan; CRP-RSTx outline green.
 
-## Summary of maps
+## Clusters per behaviour (BMfast, p < 0.01)
 
-```{r}
-knitr::kable(d$summ %>% select(behavior, method, correction, p, v, n_voxels, peak_z, peak_MNI))
-```
-
-## Overlap with S-MATT and CRP-RST
-
-`pct_of_sig` = share of the significant voxels inside the ROI; `pct_of_ROI` = share of the ROI that is significant.
-
-```{r}
-if (nrow(d$ovl)) knitr::kable(d$ovl %>% filter(sig_voxels > 0)) else cat('No significant voxels in any map.')
-```
-
-## Top BNA / XTRACT labels
-
-```{r}
-if (nrow(d$labs)) knitr::kable(d$labs %>% group_by(behavior, method, correction, atlas) %>% slice_max(voxels, n = 5, with_ties = FALSE)) else cat('None.')
-```
-
-## Figures
-
-Axial slices; z-map (yellow–red), S-MATT union outline (cyan), CRP-RSTx outline (green). Only slices containing significant voxels are shown. Radiological convention: patient left (lesioned side) on the image right; R/L marked on each slice.
+Counts are voxels of the cluster inside each structure (a voxel can lie in several S-MATT tracts and in CRP-RSTx at the same time). BNA labels grey matter only, so "(unlabelled)" there means white matter.
 
 ```{r, results='asis'}
-for (f in names(d$figs)) {
-  cat('\n\n###', basename(sub('\\.png$', '', d$figs[[f]])), '\n\n')
-  cat(sprintf('![](%s)\n', knitr::image_uri(d$figs[[f]])))
+for (bh in unique(d$clusters$behavior)) {
+  cat('\n\n###', bh, '\n\n')
+  tb <- d$clusters %>% filter(behavior == bh) %>% select(-behavior)
+  print(knitr::kable(tb, col.names = c('Cluster', 'Voxels', 'Peak z', 'Peak MNI (x, y, z)', 'S-MATT', 'CRP-RSTx', 'BNA', 'XTRACT')))
+  for (k in tb$cluster) { cat(sprintf('\n\n**Cluster %d** (representative slice through the peak)\n', k)); img(d$cl_figs[[sprintf('%s_c%d', bh, k)]]) }
 }
+```
+
+## Conjunctions
+
+Individuation = II.FLEX.I ∪ II.EXT.I; force = nMVF.FLEX.I ∪ nMVF.EXT.I. Dice = 2·overlap / (A + B).
+NIfTI images (`conjunctions/`): **1 = A only, 2 = B only, 3 = both** (red, blue, yellow in the figures).
+
+```{r}
+knitr::kable(d$conj %>% select(comparison, A_voxels, B_voxels, overlap, A_only, B_only, union, dice, overlap_peak_MNI, nifti),
+             col.names = c('Comparison', 'A voxels', 'B voxels', 'Overlap', 'A only', 'B only', 'Union', 'Dice', 'Overlap voxel (MNI)', 'NIfTI'))
+```
+
+### Where the overlapping and distinct voxels are
+
+```{r}
+knitr::kable(d$conj_long %>% group_by(comparison, part) %>% summarise(
+  `S-MATT / CRP-RSTx` = paste(paste(sub('S-MATT ', '', structure[system %in% c('S-MATT', 'CRP-RSTx')]), voxels[system %in% c('S-MATT', 'CRP-RSTx')]), collapse = '; '),
+  BNA = paste(paste(structure[system == 'BNA'], voxels[system == 'BNA']), collapse = '; '),
+  XTRACT = paste(paste(structure[system == 'XTRACT'], voxels[system == 'XTRACT']), collapse = '; '), .groups = 'drop'))
+```
+
+```{r, results='asis'}
+for (n in names(d$cj_figs)) { cat('\n\n###', gsub('_', ' ', n), '\n'); img(d$cj_figs[[n]]) }
 ```
 
 ## Files
 
-Z-maps: `results/<cohort>/<behaviour>/<analysis>/` (LESYMAP `save.lesymap` output). Tables: `summary_maps.csv`, `overlap_SMATT_CRPRST.csv`, `overlap_BNA_XTRACT.csv`.
+* Z-maps: `results/<cohort>/<behaviour>/BMfast_FWER=_none_p=_1.0%_v=_1/zmap_img.nii.gz`
+* Conjunction NIfTI: `conjunctions/conj_*.nii.gz`
+* Tables: `clusters_BMfast_p01.csv`, `clusters_BMfast_p01_structures_long.csv`, `conjunctions_BMfast_p01.csv`, `conjunctions_BMfast_p01_structures_long.csv`
 
 <details><summary>sessionInfo</summary>
 ```{r, results='asis'}
