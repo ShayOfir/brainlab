@@ -1,0 +1,28 @@
+# Mass-univariate VLSM for the Brain Communications finger-individuation paper.
+# Runs inside shayofirgeva/brainlab with -v Repo/brainlab:/shared and
+# -v Docker/Shared/Templates_Atlases:/shared/Templates_Atlases.
+source('/shared/code/brainlab.R')
+set.seed(20261118)
+base <- '/shared/data/individuation'
+out  <- file.path(base, 'vlsm_braincomm_2026')
+
+plan <- data.frame(
+  method             = rep(c('BMfast', 'ttest'), each = 3),
+  multipleComparison = rep(c('none', 'fdr', 'FWERperm'), 2),
+  pThreshold         = rep(c(0.01, 0.05, 0.05), 2),
+  nperm              = 1000,
+  v                  = rep(c(1, 1, 10), 2))
+
+run <- function(filter, dv) perform_LSM(
+  behavior            = file.path(out, 'behavior.csv'),
+  filter_cohort       = list(filter),
+  folder              = file.path(base, 'norm.lesions.1mm_flipped_left'),  # all 45 lesions at x < 0 (the _flipped folder is flipped to the RIGHT)
+  analysis_plan       = plan,
+  output_dir          = file.path(out, 'results'),
+  dv                  = dv,
+  lesion_threshold    = 0,
+  minSubjectsPerVoxel = '20%')
+
+run('pcode > 0',            c('II.FLEX.I', 'II.EXT.I'))       # n = 45
+run('!is.na(nMVF.FLEX.I)',  c('nMVF.FLEX.I', 'nMVF.EXT.I'))   # n = 44 (102: no non-paretic MVC)
+writeLines(capture.output(sessionInfo()), file.path(out, 'sessionInfo.txt'))

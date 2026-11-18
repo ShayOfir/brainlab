@@ -1,0 +1,70 @@
+---
+title: "VLSM — finger individuation and force (Brain Communications)"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    self_contained: true
+params:
+  dir: "."
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(dplyr); d <- readRDS(file.path(params$dir, 'report_data.rds'))
+b <- read.csv(file.path(params$dir, 'behavior.csv'))
+si <- readLines(file.path(params$dir, 'sessionInfo.txt'))
+```
+
+## Design
+
+* **Cohort:** `r nrow(b)` chronic stroke patients (`r sum(b$side=="L")` left, `r sum(b$side=="R")` right lesions); right lesions flipped to the left (`norm.lesions.1mm_flipped_left`, MNI 1 mm).
+* **Behaviour (index finger, paretic hand):** mean of the two baseline sessions (phase 0, 1) of `pre_kinematics_2.4.26.csv` (Experiment 3 data).
+  `II.FLEX.I`, `II.EXT.I` = individuation index; `nMVF.FLEX.I`, `nMVF.EXT.I` = paretic MVC ÷ |non-paretic MVC| (`MVCData.csv`, Session 4). nMVF: n = `r sum(!is.na(b$nMVF.FLEX.I))` (patient 102 has no non-paretic MVC).
+* **Voxel inclusion:** lesioned in ≥ 20 % of patients (and ≤ 80 %); binary lesions (threshold 0); unique patches (LESYMAP).
+* **Tests (one-tailed, lesioned < spared):** BMfast (Brunner–Munzel, LESYMAP `lsm_BMfast`) and pooled-variance t-test (LESYMAP `lsm_ttestFast`).
+* **Thresholds:** p < 0.01 uncorrected; p < 0.05 FDR (Benjamini–Hochberg); p < 0.05 FWER by permutation, v = 10 (1000 permutations; threshold = 95th percentile of the 10th-largest statistic).
+  BMfast uses LESYMAP's native FWERperm; for the t-test (no FWERperm in LESYMAP) brainlab applies the same rule. Surviving voxels keep their uncorrected z.
+* **Software:** brainlab branch `vlsm-braincomm-2026`, Docker `shayofirgeva/brainlab`, LESYMAP 0.0.0.9221; seed 20261118.
+* **ROIs:** left S-MATT tracts (M1, S1, PMd, PMv, SMA, preSMA), CRP-RST inclusive, CRP-RSTx = exclusive CRP-RST (no CST overlap; `Left-CRP-RSTx`, as used for SMATT_LL_metrics2).
+
+## Summary of maps
+
+```{r}
+knitr::kable(d$summ %>% select(behavior, method, correction, p, v, n_voxels, peak_z, peak_MNI))
+```
+
+## Overlap with S-MATT and CRP-RST
+
+`pct_of_sig` = share of the significant voxels inside the ROI; `pct_of_ROI` = share of the ROI that is significant.
+
+```{r}
+if (nrow(d$ovl)) knitr::kable(d$ovl %>% filter(sig_voxels > 0)) else cat('No significant voxels in any map.')
+```
+
+## Top BNA / XTRACT labels
+
+```{r}
+if (nrow(d$labs)) knitr::kable(d$labs %>% group_by(behavior, method, correction, atlas) %>% slice_max(voxels, n = 5, with_ties = FALSE)) else cat('None.')
+```
+
+## Figures
+
+Axial slices; z-map (yellow–red), S-MATT union outline (cyan), CRP-RSTx outline (green). Only slices containing significant voxels are shown. Neurological convention: image left = patient left (lesioned side).
+
+```{r, results='asis'}
+for (f in names(d$figs)) {
+  cat('\n\n###', basename(sub('\\.png$', '', d$figs[[f]])), '\n\n')
+  cat(sprintf('![](%s)\n', knitr::image_uri(d$figs[[f]])))
+}
+```
+
+## Files
+
+Z-maps: `results/<cohort>/<behaviour>/<analysis>/` (LESYMAP `save.lesymap` output). Tables: `summary_maps.csv`, `overlap_SMATT_CRPRST.csv`, `overlap_BNA_XTRACT.csv`.
+
+<details><summary>sessionInfo</summary>
+```{r, results='asis'}
+cat('<pre>', paste(si, collapse = '\n'), '</pre>')
+```
+</details>

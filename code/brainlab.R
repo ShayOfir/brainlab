@@ -1549,7 +1549,7 @@ map_stat <- function(patchimg, stat, out_fn = NULL) {
 }
 
 
-LESYMAP_methods <- c('BMfast', 'regresfast', 'chisq','chisqPerm')
+LESYMAP_methods <- c('BMfast', 'ttest', 'regresfast', 'chisq','chisqPerm')
 brainlab_univ_methods <- c('MW','MWperm')
 brainlab_multiv_methods <- c('RM','MANOVA')
 numeric_fields <- c('pThreshold', 'nperm', 'v')
@@ -1587,28 +1587,67 @@ invoke_lesymap_method <- function(method, patchinfo,  behavior_data, multipleCom
   voxindx = patchinfo$patchindx
   voxmask = patchinfo$patchimg.samples
 
-  if (method == 'BMfast'){
-      #browser()
-      lsm <- lsm_BMfast(lesmat = lesmat,
-         behavior = behavior_data,
-         FWERperm = (multipleComparison == 'FWERperm'),
-         pThreshold = pThreshold,
-         nperm = nperm,
-         v = v,
-         showInfo = verbose)
+  if (method %in% c('BMfast', 'ttest')){
+      # Uncorrected run first: gives statistic, p and z for every patch.
+      # LESYMAP's lsm_BMfast drops z when FWERperm = TRUE, and LESYMAP's 'ttest'
+      # (lsm_ttestFast) has no FWERperm at all (lesymap() accepts only p.adjust methods).
+      if (method == 'BMfast') {
+        lsm <- lsm_BMfast(lesmat = lesmat, behavior = behavior_data, showInfo = verbose)
+        if (multipleComparison == 'FWERperm') {
+          # LESYMAP's native permutation threshold; keep its uncorrected z where the statistic survives
+          perm <- lsm_BMfast(lesmat = lesmat, behavior = behavior_data, FWERperm = TRUE,
+                             pThreshold = pThreshold, nperm = nperm, v = v, showInfo = verbose)
+          keep <- perm$statistic != 0
+          lsm$statistic[!keep] <- 0
+          lsm$zscore[!keep] <- 0
+          lsm$perm.FWEthresh <- perm$perm.FWEthresh
+          lsm$perm.vector <- perm$perm.vector
+        }
+      } else {
+        lsm <- lsm_ttestFast(lesmat = lesmat, behavior = behavior_data, showInfo = verbose)
+        lsm$statistic <- as.vector(lsm$statistic); lsm$pvalue <- as.vector(lsm$pvalue)
+        lsm$zscore <- as.vector(lsm$zscore)
+      }
+      if (method == 'ttest' && multipleComparison == 'FWERperm') {
+        # brainlab extension, same rule as LESYMAP lsm_BMfast (alternative = 'greater'):
+        # v-th largest statistic per permutation; threshold = its (1 - pThreshold) quantile.
+        stat_fun <- function(b) ttest_fast(lesmat, b)
+        show_info(sprintf('FWERperm: %d permutations, v = %d...', nperm, v), verbose)
+        maxvec <- vapply(seq_len(nperm), function(p)
+          sort(stat_fun(sample(behavior_data)), decreasing = TRUE)[v], numeric(1))
+        FWEthresh <- quantile(maxvec, probs = 1 - pThreshold)
+        keep <- lsm$statistic >= FWEthresh
+        lsm$statistic[!keep] <- 0
+        lsm$zscore[!keep] <- 0
+        lsm$perm.FWEthresh <- FWEthresh
+        lsm$perm.vector <- maxvec
+      }
    }
     else if (method == 'regresfast'){
-      lsm <- lsm_regresfast(lesmat, behavior,
+      lsm <- lsm_regresfast(lesmat, behavior_data,
                            FWERperm = (multipleComparison=='FWERperm'), nperm=nperm, pThreshold=pThreshold,
                              cPerm=(multipleComparison=='clusterPerm'), voxindx=voxindx, samplemask=voxmask,
                            showInfo=verbose)
       
 
     } else if (method == 'chisq'){
-      lsm <- lsm_chisq(lesmat, behavior, runPermutations = FALSE)
+      lsm <- lsm_chisq(lesmat, behavior_data, runPermutations = FALSE)
     } else if (method == 'chisqPerm'){
-       lsm <- lsm_chisq(lesmat, behavior, runPermutations = TRUE, nperm=nperm)
-    } 
+       lsm <- lsm_chisq(lesmat, behavior_data, runPermutations = TRUE, nperm=nperm)
+    }
+  lsm
+}
+
+# Pooled-variance two-sample t (non-lesioned minus lesioned) for every column of a
+# binary lesion matrix; equals t.test(b[x==0], b[x!=0], var.equal = TRUE)$statistic.
+ttest_fast <- function(lesmat, b) {
+  L  <- lesmat != 0
+  n1 <- colSums(L); n0 <- nrow(L) - n1
+  s1 <- colSums(L * b); q1 <- colSums(L * b^2)
+  s0 <- sum(b) - s1;    q0 <- sum(b^2) - q1
+  m1 <- s1 / n1; m0 <- s0 / n0
+  sp <- ((q1 - n1 * m1^2) + (q0 - n0 * m0^2)) / (n0 + n1 - 2)
+  (m0 - m1) / sqrt(sp * (1 / n0 + 1 / n1))
 }
 
 perform_VLSM_analysis <- function(patchinfo, mask, behavior, analysis_record, output_dir, verbose)
@@ -1759,7 +1798,7 @@ prepare_results <- function(lsm, patchinfo, multipleComparison, mask, analysis_r
         if (multipleComparison != 'none') show_info(paste('Correcting p-values:',multipleComparison,'...'), verbose)
         pvalue.adj = p.adjust(pvalue, method = as.character(multipleComparison))
         statistic[pvalue.adj>=pThreshold] = 0
-        if (haszscore) zscore[pvalue.adj>pThreshold] = 0
+        if (haszscore) zscore[pvalue.adj>=pThreshold] = 0
       } else {
         pvalue.adj = pvalue
       }
@@ -2139,17 +2178,8 @@ perform_LSM_for_cohort <- function(behavior,
       verbose = verbose
     )
 
-    # Prepare the results and save them
-    output <- prepare_results(
-      lsm = lsm,
-      patchinfo = patchinfo,
-      multipleComparison = analysis_record$multipleComparison,
-      mask = mask,
-      analysis_record = analysis_record,
-      output_dir = folder,
-      verbose = verbose
-    )
-      
+    # (results are saved per behaviour inside perform_VLSM_analysis)
+
     # Create clusters report
   #   cat(sprintf('Computing clusters for single behavior: %s... ',filt.behave[zmp.indx]))
 	# report.clusters (zmap = rn(paste0(input.folder,'/',zmp)), conjunction.map = FALSE, z.threshold = zthreshold[zmp.indx], out.fn = paste0(output.folder,filt.behave[zmp.indx],'_clusters.csv'), atlases = atlas.list)
