@@ -17,7 +17,7 @@ b <- read.csv(file.path(params$dir, 'behavior.csv'))
 si <- readLines(file.path(params$dir, 'sessionInfo.txt'))
 img <- function(f) cat(sprintf('\n![](%s)\n\n', if (knitr::is_html_output()) knitr::image_uri(f) else f))   # docx: file path
 bold <- function(df, rows) { df[rows, ] <- lapply(df[rows, ], function(x) ifelse(nzchar(as.character(x)), paste0('**', x, '**'), x)); df }
-L <- d$label; lab <- function(x) unname(ifelse(x %in% names(L), L[x], x))
+L <- d$label; lab <- function(x) { x <- as.character(x); unname(ifelse(x %in% names(L), L[x], x)) }   # as.character: factors index by position
 # full names inside composite strings ("II.FLEX.I vs II.EXT.I", "II only", ...)
 relabel <- function(s) {   # two passes via placeholders, so 'nMVF' inside a new label is not replaced again
   ks <- names(L)[order(-nchar(names(L)))]
