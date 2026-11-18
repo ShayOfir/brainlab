@@ -15,6 +15,8 @@ library(dplyr); d <- readRDS(file.path(params$dir, 'report_data.rds'))
 b <- read.csv(file.path(params$dir, 'behavior.csv'))
 si <- readLines(file.path(params$dir, 'sessionInfo.txt'))
 img <- function(f) cat(sprintf('\n![](%s)\n\n', knitr::image_uri(f)))
+bold <- function(df, rows) { df[rows, ] <- lapply(df[rows, ], function(x) ifelse(nzchar(as.character(x)), paste0('**', x, '**'), x)); df }
+N <- d$min_cluster
 ```
 
 ## Design
@@ -25,53 +27,86 @@ img <- function(f) cat(sprintf('\n![](%s)\n\n', knitr::image_uri(f)))
 * **Voxel inclusion:** lesioned in ≥ 20 % (and ≤ 80 %) of patients: `r format(d$n_mask, big.mark = ',')` voxels; binary lesions; unique patches (LESYMAP).
 * **Test:** BMfast (Brunner–Munzel, LESYMAP `lsm_BMfast`), one-tailed (lesioned < spared).
 * **Thresholds:** p < 0.01 uncorrected; p < 0.05 FDR; p < 0.05 FWER by permutation (v = 10, 1000 permutations).
-  **No voxel survived FDR or FWERperm for any behaviour** (`r sum(d$corr_vox)` voxels in all `r length(d$corr_vox)` corrected maps); all results below are p < 0.01 uncorrected and should be read as exploratory.
-* **Clusters:** 26-connected components of the thresholded z-map. Peak = maximum z (all voxels of a patch share the same z).
-* **Structures:** left S-MATT tracts (M1, S1, PMd, PMv, SMA, preSMA), CRP-RSTx (exclusive CRP-RST, no CST overlap, as in the manuscript), Brainnetome (BNA, 1 mm), XTRACT (1 mm).
+  **No voxel survived FDR or FWERperm for any behaviour**; all results below are p < 0.01 uncorrected.
+* **Clusters:** 26-connected components of the thresholded z-map. **Clusters of ≥ `r N` voxels are shown in bold** (main clusters); smaller clusters are exploratory.
+* **Structures:** left S-MATT tracts (CST sectors from M1, S1, PMd, PMv, SMA, preSMA), CRP-RSTx (exclusive cortico-reticulo-spinal tract, no CST overlap, as in the manuscript), XTRACT (1 mm).
 * **Software:** brainlab branch `vlsm-braincomm-2026`, Docker `shayofirgeva/brainlab`, LESYMAP 0.0.0.9221; seed 20261118.
-* **Figures:** radiological convention (patient left, the lesioned side, on the image right; R/L marked). Z-map red→yellow; S-MATT union outline cyan; CRP-RSTx outline green.
+* **Figures:** radiological convention (patient left, the lesioned side, on the image right; R/L marked), background `spm152_hi_res` (0.74 mm). S-MATT = blue, CRP-RSTx = magenta (translucent fill + outline).
 
 ## Clusters per behaviour (BMfast, p < 0.01)
 
-Counts are voxels of the cluster inside each structure (a voxel can lie in several S-MATT tracts and in CRP-RSTx at the same time). BNA labels grey matter only, so "(unlabelled)" there means white matter.
+Counts are voxels of the cluster inside each structure. S-MATT sectors overlap each other, so the per-tract counts can add up to more than "S-MATT (any)".
 
 ```{r, results='asis'}
 for (bh in unique(d$clusters$behavior)) {
   cat('\n\n###', bh, '\n\n')
-  tb <- d$clusters %>% filter(behavior == bh) %>% select(-behavior)
-  print(knitr::kable(tb, col.names = c('Cluster', 'Voxels', 'Peak z', 'Peak MNI (x, y, z)', 'S-MATT', 'CRP-RSTx', 'BNA', 'XTRACT')))
-  for (k in tb$cluster) { cat(sprintf('\n\n**Cluster %d** (representative slice through the peak)\n', k)); img(d$cl_figs[[sprintf('%s_c%d', bh, k)]]) }
+  tb <- d$clusters %>% filter(behavior == bh)
+  main <- tb$main
+  tb <- tb %>% select(cluster, voxels, peak_z, peak_MNI, S_MATT_any, S_MATT, CRP_RSTx, XTRACT)
+  print(knitr::kable(bold(tb, main), col.names = c('Cluster', 'Voxels', 'Peak z', 'Peak MNI (x, y, z)', 'S-MATT (any)', 'S-MATT sectors', 'CRP-RSTx', 'XTRACT')))
+  for (k in tb$cluster) {
+    cat(sprintf('\n\n%s (representative slice through the peak)\n', if (main[k]) sprintf('**Cluster %d — main**', k) else sprintf('Cluster %d — exploratory', k)))
+    img(d$cl_figs[[sprintf('%s_c%d', bh, k)]])
+  }
 }
 ```
 
-## Conjunctions
+## Conjunctions (all significant voxels)
 
-Individuation = II.FLEX.I ∪ II.EXT.I; force = nMVF.FLEX.I ∪ nMVF.EXT.I. Dice = 2·overlap / (A + B).
-NIfTI images (`conjunctions/`): **1 = A only, 2 = B only, 3 = both** (red, blue, yellow in the figures).
+Individuation (II) = II.FLEX.I ∪ II.EXT.I; force (nMVF) = nMVF.FLEX.I ∪ nMVF.EXT.I. Dice = 2·overlap / (A + B).
+NIfTI images (`conjunctions/`): **1 = A only, 2 = B only, 3 = both** (red, green, yellow in the figures).
 
 ```{r}
-knitr::kable(d$conj %>% select(comparison, A_voxels, B_voxels, overlap, A_only, B_only, union, dice, overlap_peak_MNI, nifti),
-             col.names = c('Comparison', 'A voxels', 'B voxels', 'Overlap', 'A only', 'B only', 'Union', 'Dice', 'Overlap voxel (MNI)', 'NIfTI'))
+cols <- c('Voxel set', 'Comparison', 'A voxels', 'B voxels', 'Overlap', 'A only', 'B only', 'Union', 'Dice', 'Overlap voxel (MNI)', 'NIfTI')
+knitr::kable(d$conj %>% select(set, comparison, A_voxels, B_voxels, overlap, A_only, B_only, union, dice, overlap_MNI, nifti), col.names = cols)
 ```
 
 ### Where the overlapping and distinct voxels are
 
 ```{r}
-knitr::kable(d$conj_long %>% group_by(comparison, part) %>% summarise(
-  `S-MATT / CRP-RSTx` = paste(paste(sub('S-MATT ', '', structure[system %in% c('S-MATT', 'CRP-RSTx')]), voxels[system %in% c('S-MATT', 'CRP-RSTx')]), collapse = '; '),
-  BNA = paste(paste(structure[system == 'BNA'], voxels[system == 'BNA']), collapse = '; '),
+knitr::kable(d$conj_long %>% group_by(set, comparison, part) %>% summarise(
+  `S-MATT / CRP-RSTx` = paste(paste(sub('S-MATT ', '', structure[system != 'XTRACT']), voxels[system != 'XTRACT']), collapse = '; '),
   XTRACT = paste(paste(structure[system == 'XTRACT'], voxels[system == 'XTRACT']), collapse = '; '), .groups = 'drop'))
 ```
 
 ```{r, results='asis'}
-for (n in names(d$cj_figs)) { cat('\n\n###', gsub('_', ' ', n), '\n'); img(d$cj_figs[[n]]) }
+for (i in seq_along(d$cj_figs)) { cat('\n\n###', d$conj$comparison[i], '—', d$conj$set[i], '\n'); img(d$cj_figs[[i]]) }
 ```
+
+## Answer: are the main II and nMVF clusters distinct, and how much do they involve S-MATT (CST) and CRP-RSTx?
+
+```{r}
+q <- d$conj %>% filter(set != 'all voxels')
+iv <- d$involve
+```
+
+Only clusters of ≥ `r N` voxels, flexion and extension pooled per measure:
+II = `r iv$clusters[iv$measure == 'II']` (`r iv$voxels[iv$measure == 'II']` voxels);
+nMVF = `r iv$clusters[iv$measure == 'nMVF']` (`r iv$voxels[iv$measure == 'nMVF']` voxels).
+
+**Distinctness.** The two sets share **`r q$overlap` voxels** (Dice = `r q$dice`); `r q$A_only` II voxels and `r q$B_only` nMVF voxels are distinct.
+`r if (q$overlap == 0) 'The main individuation and force clusters are therefore completely distinct (no shared voxel), not merely partially distinct.' else 'The main clusters are therefore partially distinct.'`
+
+**Involvement of S-MATT (CST) and CRP-RSTx:**
+
+```{r}
+knitr::kable(iv %>% select(measure, voxels, S_MATT_any, S_MATT_pct, S_MATT_tracts, CRP_RSTx, CRP_RSTx_pct, both_SMATT_and_RSTx, neither, neither_pct),
+             col.names = c('Measure', 'Voxels', 'S-MATT (any)', 'S-MATT %', 'S-MATT sectors', 'CRP-RSTx', 'CRP-RSTx %', 'In both', 'Neither', 'Neither %'))
+```
+
+```{r, results='asis'}
+for (i in seq_len(nrow(iv))) cat(sprintf('* **%s:** %d of %d voxels (%.1f %%) lie in CRP-RSTx and %d (%.1f %%) in S-MATT%s; %d (%.1f %%) are in neither.\n',
+  iv$measure[i], iv$CRP_RSTx[i], iv$voxels[i], iv$CRP_RSTx_pct[i], iv$S_MATT_any[i], iv$S_MATT_pct[i],
+  if (!is.na(iv$S_MATT_tracts[i]) && nzchar(as.character(iv$S_MATT_tracts[i]))) paste0(' (', iv$S_MATT_tracts[i], ')') else '', iv$neither[i], iv$neither_pct[i]))
+```
+
+Caveat: these clusters are significant only at p < 0.01 uncorrected (nothing survives FDR or FWERperm), so the distinction is descriptive, not a statistical test of a difference between the two maps.
 
 ## Files
 
 * Z-maps: `results/<cohort>/<behaviour>/BMfast_FWER=_none_p=_1.0%_v=_1/zmap_img.nii.gz`
-* Conjunction NIfTI: `conjunctions/conj_*.nii.gz`
-* Tables: `clusters_BMfast_p01.csv`, `clusters_BMfast_p01_structures_long.csv`, `conjunctions_BMfast_p01.csv`, `conjunctions_BMfast_p01_structures_long.csv`
+* Conjunction NIfTI: `conjunctions/conj_*.nii.gz` (1 = A only, 2 = B only, 3 = both)
+* Tables: `clusters_BMfast_p01.csv`, `clusters_BMfast_p01_structures_long.csv`, `conjunctions_BMfast_p01.csv`, `conjunctions_BMfast_p01_structures_long.csv`, `clusters10plus_SMATT_CRPRSTx_involvement.csv`
 
 <details><summary>sessionInfo</summary>
 ```{r, results='asis'}
