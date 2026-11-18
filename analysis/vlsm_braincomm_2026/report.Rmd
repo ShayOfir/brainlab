@@ -45,9 +45,9 @@ For every voxel of the brain we compared patients whose lesion included that vox
 * Scores are from the paretic hand, averaged over the two baseline sessions (the same data as Experiment 3 of the manuscript).
 * Individuation: all `r nrow(b)` patients. Force: `r nF` patients (one patient had no measurement of the non-paretic hand).
 
-### Region analysed (dashed black outline)
+### Region analysed (light green shading)
 
-A voxel can only be tested if enough patients have, and enough do not have, a lesion there. We analysed only voxels **lesioned in at least 20 % of the patients** (and spared in at least 20 %). This region of interest covers `r format(d$n_mask, big.mark = ',')` voxels (`r round(d$n_mask / 1000, 1)` cm³) in the left hemisphere and is drawn as a **dashed black line in every figure**. Nothing outside this outline was tested, so the absence of findings there means "not tested", not "not involved".
+A voxel can only be tested if enough patients have, and enough do not have, a lesion there. We analysed only voxels **lesioned in at least 20 % of the patients** (and spared in at least 20 %). This region of interest covers `r format(d$n_mask, big.mark = ',')` voxels (`r round(d$n_mask / 1000, 1)` cm³) in the left hemisphere and is shown as **light green shading in every figure**. Nothing outside this region was tested, so the absence of findings there means "not tested", not "not involved".
 
 ### Reading the figures
 
@@ -81,7 +81,7 @@ for (bh in unique(d$clusters$behavior)) {
 
 ## Do the maps overlap?
 
-Here the significant voxels of different maps are compared. For individuation versus force, flexion and extension are pooled within each measure. "Dice" summarises overlap: 0 = none, 1 = identical. In the figures, **red** = only the first measure, **green** = only the second, **yellow** = both.
+Here the significant voxels of different maps are compared. For individuation versus force, flexion and extension are pooled within each measure. "Dice" summarises overlap: 0 = none, 1 = identical. In the figures, **red** = only the first measure, **black** = only the second, **yellow** = both.
 
 ```{r}
 cj <- d$conj %>% mutate(comparison = relabel(as.character(comparison)), set = ifelse(set == 'all voxels', 'all clusters', paste('main clusters only (≥', N, 'voxels)')))

@@ -75,9 +75,10 @@ hz  <- hi@srow_z[4] + hi@srow_z[3] * (seq_len(dim(hi)[3]) - 1)
 x1  <- S[1, 4] + seq_len(dim(ref)[1]) - 1; y1 <- S[2, 4] + seq_len(dim(ref)[2]) - 1; z1 <- S[3, 4] + seq_len(dim(ref)[3]) - 1
 COL <- list(smatt = '#2f6bff', rstx = '#d633ff')           # S-MATT blue, CRP-RSTx magenta
 hot <- colorRampPalette(c('#ff2a00', '#ff8c00', '#ffff00'))(64)
-tract_layers <- list(list(img = smatt_any, type = 'tract', col = COL$smatt),
-                     list(img = rstx,      type = 'tract', col = COL$rstx),
-                     list(img = mask,      type = 'mask',  col = 'black'))   # analysed region (>= 20 % lesion overlap)
+COL$roi <- adjustcolor('#39ff14', 0.28)   # analysed region (>= 20 % lesion overlap): bright, translucent green
+tract_layers <- list(list(img = mask,      type = 'mask',  col = COL$roi),   # first, so everything else is drawn on top
+                     list(img = smatt_any, type = 'tract', col = COL$smatt),
+                     list(img = rstx,      type = 'tract', col = COL$rstx))
 LABEL <- c(II.FLEX.I = 'Index finger individuation, flexion', II.EXT.I = 'Index finger individuation, extension',
            nMVF.FLEX.I = 'Index finger force (nMVF), flexion', nMVF.EXT.I = 'Index finger force (nMVF), extension',
            II = 'Individuation', nMVF = 'Force')
@@ -93,15 +94,9 @@ draw_slice <- function(zmm, layers, xlim = range(x1), ylim = range(y1), title = 
   for (L in layers) {
     m <- L$img[jx, jy, s] * 1
     if (L$type == 'mask') {
-      # exact voxel-edge outline (contour() cuts voxel corners, making edge voxels look outside the region)
-      xs <- x1[jx]; ys <- y1[jy]; b <- m > 0
-      # each edge is one 1-mm segment; drawing every other one (checkerboard) gives a dashed line
-      v <- which(b[-1, , drop = FALSE] != b[-nrow(b), , drop = FALSE], arr.ind = TRUE)   # edges between x-neighbours
-      v <- v[(v[, 1] + v[, 2]) %% 2 == 0, , drop = FALSE]
-      if (nrow(v)) segments(xs[v[, 1]] + .5, ys[v[, 2]] - .5, xs[v[, 1]] + .5, ys[v[, 2]] + .5, col = L$col, lwd = 1.8)
-      h <- which(b[, -1, drop = FALSE] != b[, -ncol(b), drop = FALSE], arr.ind = TRUE)   # edges between y-neighbours
-      h <- h[(h[, 1] + h[, 2]) %% 2 == 0, , drop = FALSE]
-      if (nrow(h)) segments(xs[h[, 1]] - .5, ys[h[, 2]] + .5, xs[h[, 1]] + .5, ys[h[, 2]] + .5, col = L$col, lwd = 1.8)
+      # translucent fill on the exact voxels (drawn first in the layer list, so tracts and z-map sit on top)
+      f <- m; f[f <= 0] <- NA
+      if (any(!is.na(f))) image(x1[jx], y1[jy], f, col = L$col, zlim = c(.5, 1.5), add = TRUE)
     } else if (L$type == 'tract') {
       f <- m; f[f <= 0] <- NA
       if (any(!is.na(f))) image(x1[jx], y1[jy], f, col = adjustcolor(L$col, 0.35), zlim = c(.5, 1.5), add = TRUE)
@@ -119,8 +114,8 @@ zoom <- function(cx, cy, half) list(x = c(cx - half, cx + half), y = c(cy - half
 legend_strip <- function(extra = NULL) {
   par(mar = c(0, 0, 0, 0)); plot.new()
   lab <- c('CST (S-MATT)', 'CRP-RSTx', names(extra)); col <- c(adjustcolor(COL$smatt, .6), adjustcolor(COL$rstx, .6), extra)
-  legend('left', lab, fill = col, border = NA, horiz = TRUE, bty = 'n', text.col = 'white', cex = .85)
-  legend('right', 'analysed region', lty = 2, lwd = 1.6, col = 'grey70', bty = 'n', text.col = 'white', cex = .85)
+  legend('center', c(lab, 'analysed region'), fill = c(col, adjustcolor('#39ff14', .6)), border = NA, horiz = TRUE,
+         bty = 'n', text.col = 'white', cex = .85)
 }
 
 # --- 1. clusters
@@ -163,7 +158,7 @@ clusters[] <- lapply(clusters, function(x) if (is.factor(x)) as.character(x) els
 sigv <- lapply(Z, function(z) which(z > 0))
 sets <- list(II = union(sigv$II.FLEX.I, sigv$II.EXT.I), nMVF = union(sigv$nMVF.FLEX.I, sigv$nMVF.EXT.I))
 getset <- function(n) if (n %in% names(sets)) sets[[n]] else sigv[[n]]
-CJCOL <- c('#ff3b30', '#00e676', '#ffe600')   # A only red, B only green, both yellow
+CJCOL <- c('#ff3b30', '#111111', '#ffe600')   # A only red, B only black, both yellow (green = analysed region)
 dir.create(file.path(out, 'conjunctions'), showWarnings = FALSE)
 
 conj_one <- function(a, b, A, B, nm, tag) {
