@@ -93,7 +93,15 @@ draw_slice <- function(zmm, layers, xlim = range(x1), ylim = range(y1), title = 
   for (L in layers) {
     m <- L$img[jx, jy, s] * 1
     if (L$type == 'mask') {
-      contour(x1[jx], y1[jy], m, levels = .5, add = TRUE, drawlabels = FALSE, col = L$col, lwd = 1.6, lty = 2)
+      # exact voxel-edge outline (contour() cuts voxel corners, making edge voxels look outside the region)
+      xs <- x1[jx]; ys <- y1[jy]; b <- m > 0
+      # each edge is one 1-mm segment; drawing every other one (checkerboard) gives a dashed line
+      v <- which(b[-1, , drop = FALSE] != b[-nrow(b), , drop = FALSE], arr.ind = TRUE)   # edges between x-neighbours
+      v <- v[(v[, 1] + v[, 2]) %% 2 == 0, , drop = FALSE]
+      if (nrow(v)) segments(xs[v[, 1]] + .5, ys[v[, 2]] - .5, xs[v[, 1]] + .5, ys[v[, 2]] + .5, col = L$col, lwd = 1.8)
+      h <- which(b[, -1, drop = FALSE] != b[, -ncol(b), drop = FALSE], arr.ind = TRUE)   # edges between y-neighbours
+      h <- h[(h[, 1] + h[, 2]) %% 2 == 0, , drop = FALSE]
+      if (nrow(h)) segments(xs[h[, 1]] - .5, ys[h[, 2]] + .5, xs[h[, 1]] + .5, ys[h[, 2]] + .5, col = L$col, lwd = 1.8)
     } else if (L$type == 'tract') {
       f <- m; f[f <= 0] <- NA
       if (any(!is.na(f))) image(x1[jx], y1[jy], f, col = adjustcolor(L$col, 0.35), zlim = c(.5, 1.5), add = TRUE)
