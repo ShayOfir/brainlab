@@ -30,6 +30,8 @@ P <- d$min_pct
 CV <- d$corr_vox; CVn <- CV[CV > 0]
 cv_name <- function(f) { x <- strsplit(f, '/')[[1]]; n <- length(x); paste0(lab(x[n - 2]), ' — ', sub('_FWER=_(.*)_p=_(.*)%_v=_(.*)', ' \1, p = \2 %, v = \3', x[n - 1])) }
 nF <- sum(!is.na(b$nMVF.FLEX.I))
+EX <- isTRUE(d$extent)
+none_left <- setdiff(c('II.FLEX.I', 'II.EXT.I', 'nMVF.FLEX.I', 'nMVF.EXT.I'), unique(d$clusters$behavior))
 ```
 
 ## What was done
@@ -62,11 +64,11 @@ A voxel can only be tested if enough patients have, and enough do not have, a le
 
 ### How strong is the evidence?
 
-We used three thresholds. `r if (length(CVn) == 0) '**No voxel passed either of the two thresholds that correct for testing many voxels** (false discovery rate, and family-wise error by permutation) for any of the four measures.' else paste0('**Some voxels passed a threshold that corrects for testing many voxels:** ', paste(sprintf('%s (%d voxels)', sapply(names(CVn), cv_name), CVn), collapse = '; '), '. The corrected maps are in the results folder; the analyses below use the uncorrected maps, which contain these voxels.')` All findings below come from the lenient, uncorrected threshold (p < 0.01) and should be read as **exploratory**. Clusters of **`r N` voxels or more are shown in bold** and treated as the main findings; smaller clusters are listed for completeness.
+We used three thresholds. `r if (length(CVn) == 0) '**No voxel passed either of the two thresholds that correct for testing many voxels** (false discovery rate, and family-wise error by permutation) for any of the four measures.' else paste0('**Some voxels passed a threshold that corrects for testing many voxels:** ', paste(sprintf('%s (%d voxels)', sapply(names(CVn), cv_name), CVn), collapse = '; '), '. The corrected maps are in the results folder; the analyses below use the uncorrected maps, which contain these voxels.')` All findings below come from the lenient, uncorrected threshold (p < 0.01) and should be read as **exploratory**. `r if (EX) paste0('To reduce isolated false positives, **only clusters of at least ', N, ' touching voxels are reported**; smaller clusters were removed from every map, table, figure and overlap analysis.') else paste0('Clusters of **', N, ' voxels or more are shown in bold** and treated as the main findings; smaller clusters are listed for completeness.')`
 
 ## Clusters for each measure
 
-A cluster is a group of touching significant voxels. For each cluster we list its size, the strongest effect (peak z) and its position (MNI coordinates, mm), and how many of its voxels fall in each tract. The CST sectors overlap each other, so their counts can add up to more than "CST (any sector)". XTRACT gives the white-matter bundle at the same location.
+A cluster is a group of touching significant voxels. For each cluster we list its size, the strongest effect (peak z) and its position (MNI coordinates, mm), and how many of its voxels fall in each tract. The CST sectors overlap each other, so their counts can add up to more than "CST (any sector)". XTRACT gives the white-matter bundle at the same location.`r if (EX && length(none_left)) paste0(' **', paste(lab(none_left), collapse = ' and '), ' had no cluster of ', N, ' voxels or more** and therefore has no section below.') else ''`
 
 ```{r, results='asis'}
 for (bh in unique(d$clusters$behavior)) {
@@ -74,9 +76,9 @@ for (bh in unique(d$clusters$behavior)) {
   tb <- d$clusters %>% filter(behavior == bh)
   main <- tb$main
   tb <- tb %>% select(cluster, voxels, peak_z, peak_MNI, S_MATT_any, S_MATT, CRP_RSTx, XTRACT)
-  print(knitr::kable(bold(tb, main), col.names = c('Cluster', 'Voxels', 'Peak z', 'Peak (x, y, z mm)', 'CST (any sector)', 'CST sectors', 'CRP-RSTx', 'XTRACT bundle')))
+  print(knitr::kable(if (EX) tb else bold(tb, main), col.names = c('Cluster', 'Voxels', 'Peak z', 'Peak (x, y, z mm)', 'CST (any sector)', 'CST sectors', 'CRP-RSTx', 'XTRACT bundle')))
   for (k in tb$cluster) {
-    cat(sprintf('\n\n%s — slice through the peak\n', if (main[k]) sprintf('**Cluster %d (main)**', k) else sprintf('Cluster %d (exploratory)', k)))
+    cat(sprintf('\n\n%s — slice through the peak\n', if (EX) sprintf('**Cluster %d**', k) else if (main[k]) sprintf('**Cluster %d (main)**', k) else sprintf('Cluster %d (exploratory)', k)))
     img(d$cl_figs[[sprintf('%s_c%d', bh, k)]])
   }
 }
@@ -104,13 +106,13 @@ knitr::kable(d$conj_long %>% mutate(comparison = relabel(as.character(comparison
 ```
 
 ```{r, results='asis'}
-for (i in seq_along(d$cj_figs)) { cat('\n\n###', relabel(as.character(d$conj$comparison[i])), if (d$conj$set[i] != 'all voxels') '(main clusters only)' else '', '\n'); img(d$cj_figs[[i]]) }
+for (i in seq_along(d$cj_figs)) { cat('\n\n###', relabel(as.character(d$conj$comparison[i])), if (!EX && d$conj$set[i] != 'all voxels') '(main clusters only)' else '', '\n'); img(d$cj_figs[[i]]) }
 ```
 
 ## Main question: are the individuation and force clusters distinct, and which tracts do they involve?
 
 ```{r}
-q <- d$conj %>% filter(set != 'all voxels')
+q <- d$conj %>% filter(set != 'all voxels', comparison == 'II vs nMVF')
 iv <- d$involve
 cl <- function(m) relabel(gsub(' c([0-9]+)', ', cluster \\1', iv$clusters[iv$measure == m]))
 ```
@@ -148,16 +150,17 @@ Caveat: `r if (length(CVn) == 0) 'these clusters pass only the uncorrected thres
 
 **Statistics.** Brunner–Munzel test (LESYMAP `lsm_BMfast`), one-tailed (lesioned < spared); exact permutation p-values for patches lesioned in ≤ 9 patients (20,000 permutations). Thresholds: p < 0.01 uncorrected; p < 0.05 FDR (Benjamini–Hochberg); p < 0.05 FWER by permutation (1000 permutations, v = 10: threshold = 95th percentile of the 10th-largest statistic per permutation, LESYMAP native). Z-maps keep the uncorrected z of surviving voxels. Corrected maps: `r if (length(CVn) == 0) paste('all', length(CV), 'empty') else paste(length(CVn), 'of', length(CV), 'non-empty')`. A pooled-variance t-test was also run (results files only, not reported). Seed 20261118.
 
-**Clusters and overlap.** 26-connected components of the p < 0.01 maps; main clusters ≥ `r N` voxels. Dice = 2·shared / (A + B).
+**Clusters and overlap.** 26-connected components of the p < 0.01 maps; `r if (EX) paste0('cluster-extent filter: components < ', N, ' voxels set to 0 in every map before all analyses (filtered z-maps in zmaps_clusters10plus/)') else paste0('main clusters ≥ ', N, ' voxels')`. Dice = 2·shared / (A + B).
 
 **Atlases.** S-MATT 1 mm, left hemisphere (`Left-<sector>-S-MATT`); CRP-RSTx = `Left-CRP-RSTx` (exclusive CRP-RST, as used for `SMATT_LL_metrics2.csv`); XTRACT 1 mm. Background: `spm152_hi_res` (0.74 mm).
 
 **Software.** brainlab (`brainlab.R`, branch `vlsm-braincomm-2026`) in Docker image `shayofirgeva/brainlab`; LESYMAP 0.0.0.9221; ANTsR; R with oro.nifti, dplyr, rmarkdown.
 
-**Files** (folder `vlsm_braincomm_2026/`):
+**Files** (folder `r basename(params$dir)`):
 
 | Content | File |
 |---|---|
+`r if (EX) '| Z-maps, clusters ≥ 10 voxels only (NIfTI) | zmaps_clusters10plus/zmap_<measure>.nii.gz |' else ''`
 | Z-maps (NIfTI) | `results/<cohort>/<measure>/BMfast_FWER=_none_p=_1.0%_v=_1/zmap_img.nii.gz` |
 | Analysed region (NIfTI) | `results/.../mask_img.nii.gz` |
 | Overlap maps (NIfTI; 1 = first only, 2 = second only, 3 = both) | `conjunctions/conj_*.nii.gz` |

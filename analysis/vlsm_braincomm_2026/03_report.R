@@ -10,6 +10,7 @@ a <- commandArgs(TRUE)
 out <- file.path('/shared/data/individuation', if (length(a) >= 1) a[1] else 'vlsm_braincomm_2026')
 MIN_PCT <- if (length(a) >= 2) as.numeric(a[2]) else 20
 REPORT  <- if (length(a) >= 3) a[3] else 'report.html'
+EXTENT  <- if (length(a) >= 4) as.logical(a[4]) else FALSE   # TRUE: drop clusters < MIN_CLUSTER voxels from every map (cluster-extent filter)
 A   <- '/shared/Templates_Atlases'
 rd  <- function(f) readNIfTI(f, reorient = FALSE)
 BEH <- c('II.FLEX.I', 'II.EXT.I', 'nMVF.FLEX.I', 'nMVF.EXT.I')
@@ -122,6 +123,16 @@ legend_strip <- function(extra = NULL) {
          bty = 'n', text.col = 'white', cex = .85)
 }
 
+# --- optional cluster-extent filter: remove clusters < MIN_CLUSTER voxels before everything else
+if (EXTENT) {
+  dir.create(file.path(out, 'zmaps_clusters10plus'), showWarnings = FALSE)
+  for (b in BEH) {
+    C <- components(Z[[b]] > 0); n <- tabulate(C[C > 0])
+    Z[[b]][C > 0 & !(C %in% which(n >= MIN_CLUSTER))] <- 0
+    writeNIfTI(Z[[b]], file.path(out, 'zmaps_clusters10plus', paste0('zmap_', b)))
+  }
+}
+
 # --- 1. clusters
 cl_rows <- list(); cl_long <- list(); cl_figs <- list(); cl_vox <- list()
 for (b in BEH) {
@@ -209,7 +220,7 @@ cj <- list(
 big <- clusters$main
 bigset <- function(prefix) unique(unlist(cl_vox[paste0(clusters$behavior, '_c', clusters$cluster)[big & startsWith(clusters$behavior, prefix)]]))
 big_sets <- list(II = bigset('II.'), nMVF = bigset('nMVF.'))
-cj[[4]] <- conj_one(big_sets$II, big_sets$nMVF, 'II', 'nMVF', 'II_vs_nMVF_clusters10plus', sprintf('clusters >= %d voxels', MIN_CLUSTER))
+if (!EXTENT) cj[[4]] <- conj_one(big_sets$II, big_sets$nMVF, 'II', 'nMVF', 'II_vs_nMVF_clusters10plus', sprintf('clusters >= %d voxels', MIN_CLUSTER))
 involve <- bind_rows(lapply(names(big_sets), function(n) {
   v <- big_sets[[n]]
   data.frame(measure = n, clusters = paste(paste0(clusters$behavior, ' c', clusters$cluster)[big & startsWith(clusters$behavior, paste0(n, '.'))], collapse = ', '),
@@ -221,6 +232,7 @@ involve <- bind_rows(lapply(names(big_sets), function(n) {
              neither = sum(!smatt_any[v] & !rstx[v]), neither_pct = round(100 * mean(!smatt_any[v] & !rstx[v]), 1))
 }))
 conj <- bind_rows(lapply(cj, `[[`, 'row')); conj_long <- bind_rows(lapply(cj, `[[`, 'long'))
+if (EXTENT) conj$set <- sprintf('clusters >= %d voxels', MIN_CLUSTER)   # all comparisons already use main clusters only
 cj_figs <- setNames(lapply(cj, `[[`, 'fig'), conj$nifti)
 
 # --- outputs
@@ -231,7 +243,7 @@ write.csv(conj,      file.path(out, 'conjunctions_BMfast_p01.csv'), row.names = 
 write.csv(conj_long, file.path(out, 'conjunctions_BMfast_p01_structures_long.csv'), row.names = FALSE)
 write.csv(involve,   file.path(out, 'clusters10plus_SMATT_CRPRSTx_involvement.csv'), row.names = FALSE)
 saveRDS(list(clusters = clusters, cl_long = cl_long, cl_figs = cl_figs, conj = conj, conj_long = conj_long,
-             cj_figs = cj_figs, involve = involve, corr_vox = corr_vox, n_mask = sum(mask), min_cluster = MIN_CLUSTER, min_pct = MIN_PCT,
+             cj_figs = cj_figs, involve = involve, corr_vox = corr_vox, n_mask = sum(mask), min_cluster = MIN_CLUSTER, min_pct = MIN_PCT, extent = EXTENT,
              label = LABEL),
         file.path(out, 'report_data.rds'))
 rmarkdown::render('/shared/analysis/vlsm_braincomm_2026/report.Rmd', output_dir = out, output_file = REPORT,
