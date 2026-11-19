@@ -3,8 +3,14 @@
 # -v Docker/Shared/Templates_Atlases:/shared/Templates_Atlases.
 source('/shared/code/brainlab.R')
 set.seed(20261118)
+# Usage: Rscript 02_vlsm.R [minSubjectsPerVoxel] [output folder name]   (defaults: 20% vlsm_braincomm_2026)
+a    <- commandArgs(TRUE)
+MINS <- if (length(a) >= 1) a[1] else '20%'
 base <- '/shared/data/individuation'
-out  <- file.path(base, 'vlsm_braincomm_2026')
+out  <- file.path(base, if (length(a) >= 2) a[2] else 'vlsm_braincomm_2026')
+dir.create(out, showWarnings = FALSE)
+if (!file.exists(file.path(out, 'behavior.csv')))
+  file.copy(file.path(base, 'vlsm_braincomm_2026', 'behavior.csv'), out)
 
 plan <- data.frame(
   method             = rep(c('BMfast', 'ttest'), each = 3),
@@ -21,7 +27,7 @@ run <- function(filter, dv) perform_LSM(
   output_dir          = file.path(out, 'results'),
   dv                  = dv,
   lesion_threshold    = 0,
-  minSubjectsPerVoxel = '20%')
+  minSubjectsPerVoxel = MINS)
 
 run('pcode > 0',            c('II.FLEX.I', 'II.EXT.I'))       # n = 45
 run('!is.na(nMVF.FLEX.I)',  c('nMVF.FLEX.I', 'nMVF.EXT.I'))   # n = 44 (102: no non-paretic MVC)

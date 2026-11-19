@@ -5,7 +5,11 @@
 #  4. figures (radiological, hi-res spm152 background) and report.html
 # Runs in shayofirgeva/brainlab with -v Repo/brainlab:/shared.
 suppressMessages({library(oro.nifti); library(dplyr)})
-out <- '/shared/data/individuation/vlsm_braincomm_2026'
+# Usage: Rscript 03_report.R [output folder name] [minSubjects %] [report file]   (defaults: vlsm_braincomm_2026 20 report.html)
+a <- commandArgs(TRUE)
+out <- file.path('/shared/data/individuation', if (length(a) >= 1) a[1] else 'vlsm_braincomm_2026')
+MIN_PCT <- if (length(a) >= 2) as.numeric(a[2]) else 20
+REPORT  <- if (length(a) >= 3) a[3] else 'report.html'
 A   <- '/shared/Templates_Atlases'
 rd  <- function(f) readNIfTI(f, reorient = FALSE)
 BEH <- c('II.FLEX.I', 'II.EXT.I', 'nMVF.FLEX.I', 'nMVF.EXT.I')
@@ -227,8 +231,8 @@ write.csv(conj,      file.path(out, 'conjunctions_BMfast_p01.csv'), row.names = 
 write.csv(conj_long, file.path(out, 'conjunctions_BMfast_p01_structures_long.csv'), row.names = FALSE)
 write.csv(involve,   file.path(out, 'clusters10plus_SMATT_CRPRSTx_involvement.csv'), row.names = FALSE)
 saveRDS(list(clusters = clusters, cl_long = cl_long, cl_figs = cl_figs, conj = conj, conj_long = conj_long,
-             cj_figs = cj_figs, involve = involve, corr_vox = corr_vox, n_mask = sum(mask), min_cluster = MIN_CLUSTER,
+             cj_figs = cj_figs, involve = involve, corr_vox = corr_vox, n_mask = sum(mask), min_cluster = MIN_CLUSTER, min_pct = MIN_PCT,
              label = LABEL),
         file.path(out, 'report_data.rds'))
-rmarkdown::render('/shared/analysis/vlsm_braincomm_2026/report.Rmd', output_dir = out,
+rmarkdown::render('/shared/analysis/vlsm_braincomm_2026/report.Rmd', output_dir = out, output_file = REPORT,
                   params = list(dir = out), quiet = TRUE)

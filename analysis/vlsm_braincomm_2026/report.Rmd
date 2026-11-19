@@ -26,6 +26,9 @@ relabel <- function(s) {   # two passes via placeholders, so 'nMVF' inside a new
   s
 }
 N <- d$min_cluster
+P <- d$min_pct
+CV <- d$corr_vox; CVn <- CV[CV > 0]
+cv_name <- function(f) { x <- strsplit(f, '/')[[1]]; n <- length(x); paste0(lab(x[n - 2]), ' — ', sub('_FWER=_(.*)_p=_(.*)%_v=_(.*)', ' \1, p = \2 %, v = \3', x[n - 1])) }
 nF <- sum(!is.na(b$nMVF.FLEX.I))
 ```
 
@@ -47,7 +50,7 @@ For every voxel of the brain we compared patients whose lesion included that vox
 
 ### Region analysed (light green shading)
 
-A voxel can only be tested if enough patients have, and enough do not have, a lesion there. We analysed only voxels **lesioned in at least 20 % of the patients** (and spared in at least 20 %). This region of interest covers `r format(d$n_mask, big.mark = ',')` voxels (`r round(d$n_mask / 1000, 1)` cm³) in the left hemisphere and is shown as **light green shading in every figure**. Nothing outside this region was tested, so the absence of findings there means "not tested", not "not involved".
+A voxel can only be tested if enough patients have, and enough do not have, a lesion there. We analysed only voxels **lesioned in at least `r P` % of the patients** (and spared in at least `r P` %). This region of interest covers `r format(d$n_mask, big.mark = ',')` voxels (`r round(d$n_mask / 1000, 1)` cm³) in the left hemisphere and is shown as **light green shading in every figure**. Nothing outside this region was tested, so the absence of findings there means "not tested", not "not involved".
 
 ### Reading the figures
 
@@ -59,7 +62,7 @@ A voxel can only be tested if enough patients have, and enough do not have, a le
 
 ### How strong is the evidence?
 
-We used three thresholds. **No voxel passed either of the two thresholds that correct for testing many voxels** (false discovery rate, and family-wise error by permutation) for any of the four measures. All findings below come from the lenient, uncorrected threshold (p < 0.01) and should be read as **exploratory**. Clusters of **`r N` voxels or more are shown in bold** and treated as the main findings; smaller clusters are listed for completeness.
+We used three thresholds. `r if (length(CVn) == 0) '**No voxel passed either of the two thresholds that correct for testing many voxels** (false discovery rate, and family-wise error by permutation) for any of the four measures.' else paste0('**Some voxels passed a threshold that corrects for testing many voxels:** ', paste(sprintf('%s (%d voxels)', sapply(names(CVn), cv_name), CVn), collapse = '; '), '. The corrected maps are in the results folder; the analyses below use the uncorrected maps, which contain these voxels.')` All findings below come from the lenient, uncorrected threshold (p < 0.01) and should be read as **exploratory**. Clusters of **`r N` voxels or more are shown in bold** and treated as the main findings; smaller clusters are listed for completeness.
 
 ## Clusters for each measure
 
@@ -135,15 +138,15 @@ for (i in seq_len(nrow(iv))) cat(sprintf('* **%s:** %d of %d voxels (%.0f %%) ar
   iv$neither[i], iv$neither_pct[i]))
 ```
 
-Caveat: these clusters pass only the uncorrected threshold, so this comparison describes where the clusters lie; it is not a statistical test that the two maps differ.
+Caveat: `r if (length(CVn) == 0) 'these clusters pass only the uncorrected threshold,' else 'these clusters are defined at the uncorrected threshold,'` so this comparison describes where the clusters lie; it is not a statistical test that the two maps differ.
 
 ## Appendix: technical details
 
 **Behavioural variables.** Data file `pre_kinematics_2.4.26.csv`, phases 0 and 1 averaged; stroke group only, paretic hand. Individuation: `II.FLEX.I`, `II.EXT.I`. Force: `nMVF.FLEX.I` = `MVC.FLEX.I` ÷ |non-paretic MVC| and `nMVF.EXT.I` likewise (non-paretic MVC from `MVCData.csv`, Session 4, Paretic = 2, Finger = 2). Patient 102 has no non-paretic MVC. Table: `behavior.csv`.
 
-**Lesions.** Binary lesion masks in MNI space, 1 mm (`norm.lesions.1mm_flipped_left`; right lesions mirrored). Voxel inclusion `minSubjectsPerVoxel = 20%` (voxels lesioned in < 20 % or > 80 % of patients are excluded); voxels with identical lesion patterns are grouped into patches (LESYMAP).
+**Lesions.** Binary lesion masks in MNI space, 1 mm (`norm.lesions.1mm_flipped_left`; right lesions mirrored). Voxel inclusion minSubjectsPerVoxel = `r P`% (voxels lesioned in < `r P` % or > `r 100 - P` % of patients are excluded); voxels with identical lesion patterns are grouped into patches (LESYMAP).
 
-**Statistics.** Brunner–Munzel test (LESYMAP `lsm_BMfast`), one-tailed (lesioned < spared); exact permutation p-values for patches lesioned in ≤ 9 patients (20,000 permutations). Thresholds: p < 0.01 uncorrected; p < 0.05 FDR (Benjamini–Hochberg); p < 0.05 FWER by permutation (1000 permutations, v = 10: threshold = 95th percentile of the 10th-largest statistic per permutation, LESYMAP native). Z-maps keep the uncorrected z of surviving voxels. All `r length(d$corr_vox)` corrected maps were empty (`r sum(d$corr_vox)` voxels). A pooled-variance t-test was also run (results files only, not reported). Seed 20261118.
+**Statistics.** Brunner–Munzel test (LESYMAP `lsm_BMfast`), one-tailed (lesioned < spared); exact permutation p-values for patches lesioned in ≤ 9 patients (20,000 permutations). Thresholds: p < 0.01 uncorrected; p < 0.05 FDR (Benjamini–Hochberg); p < 0.05 FWER by permutation (1000 permutations, v = 10: threshold = 95th percentile of the 10th-largest statistic per permutation, LESYMAP native). Z-maps keep the uncorrected z of surviving voxels. Corrected maps: `r if (length(CVn) == 0) paste('all', length(CV), 'empty') else paste(length(CVn), 'of', length(CV), 'non-empty')`. A pooled-variance t-test was also run (results files only, not reported). Seed 20261118.
 
 **Clusters and overlap.** 26-connected components of the p < 0.01 maps; main clusters ≥ `r N` voxels. Dice = 2·shared / (A + B).
 
