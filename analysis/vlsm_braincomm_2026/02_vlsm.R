@@ -18,6 +18,8 @@ plan <- data.frame(
   pThreshold         = rep(c(0.01, 0.05, 0.05), 2),
   nperm              = 1000,
   v                  = rep(c(1, 1, 10), 2))
+# optional 3rd argument: uncorrected p only (BMfast, no FDR / FWERperm re-run)
+if (length(a) >= 3) plan <- data.frame(method = 'BMfast', multipleComparison = 'none', pThreshold = as.numeric(a[3]), nperm = 1000, v = 1)
 
 run <- function(filter, dv) perform_LSM(
   behavior            = file.path(out, 'behavior.csv'),

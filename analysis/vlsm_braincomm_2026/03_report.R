@@ -11,6 +11,9 @@ out <- file.path('/shared/data/individuation', if (length(a) >= 1) a[1] else 'vl
 MIN_PCT <- if (length(a) >= 2) as.numeric(a[2]) else 20
 REPORT  <- if (length(a) >= 3) a[3] else 'report.html'
 EXTENT  <- if (length(a) >= 4) as.logical(a[4]) else FALSE   # TRUE: drop clusters < MIN_CLUSTER voxels from every map (cluster-extent filter)
+PUNC    <- if (length(a) >= 5) as.numeric(a[5]) else 0.01   # uncorrected threshold of the maps to report
+PTAG    <- paste0('p', sub('^0\\.', '', format(PUNC)))      # p01, p005 (file names)
+SUF     <- if (PUNC == 0.01) '' else paste0('_', PTAG)      # folder/file suffix so p-thresholds do not overwrite each other
 A   <- '/shared/Templates_Atlases'
 rd  <- function(f) readNIfTI(f, reorient = FALSE)
 BEH <- c('II.FLEX.I', 'II.EXT.I', 'nMVF.FLEX.I', 'nMVF.EXT.I')
@@ -18,8 +21,8 @@ MIN_CLUSTER <- 10   # clusters smaller than this are exploratory
 
 all_z <- list.files(file.path(out, 'results'), 'zmap_img', recursive = TRUE, full.names = TRUE)
 bm    <- all_z[grepl('/BMfast_', all_z)]
-zf    <- setNames(sapply(BEH, function(b) bm[grepl(paste0('/', b, '/BMfast_FWER=_none'), bm, fixed = TRUE)]), BEH)
-corr_vox <- sapply(bm[!grepl('none_p', bm)], function(f) sum(rd(f) > 0))   # must be 0 (stated in report)
+zf    <- setNames(sapply(BEH, function(b) bm[grepl(paste0('/', b, '/BMfast_FWER=_none_p=_', sprintf('%1.1f%%', PUNC * 100)), bm, fixed = TRUE)]), BEH)
+corr_vox <- sapply(bm[!grepl('_none_', bm)], function(f) sum(rd(f) > 0))   # must be 0 (stated in report)
 Z <- lapply(zf, rd)
 ref <- Z[[1]]
 mask <- rd(sub('zmap_img', 'mask_img', zf[['II.FLEX.I']])) > 0
@@ -87,8 +90,8 @@ tract_layers <- list(list(img = mask,      type = 'mask',  col = COL$roi),   # f
 LABEL <- c(II.FLEX.I = 'Index finger individuation, flexion', II.EXT.I = 'Index finger individuation, extension',
            nMVF.FLEX.I = 'Index finger force (nMVF), flexion', nMVF.EXT.I = 'Index finger force (nMVF), extension',
            II = 'Individuation', nMVF = 'Force')
-dir.create(file.path(out, 'figures'), showWarnings = FALSE)
-unlink(list.files(file.path(out, 'figures'), full.names = TRUE))
+dir.create(file.path(out, paste0('figures', SUF)), showWarnings = FALSE)
+unlink(list.files(file.path(out, paste0('figures', SUF)), full.names = TRUE))
 
 draw_slice <- function(zmm, layers, xlim = range(x1), ylim = range(y1), title = '') {
   k <- which.min(abs(hz - zmm)); s <- which.min(abs(z1 - zmm))
@@ -125,11 +128,11 @@ legend_strip <- function(extra = NULL) {
 
 # --- optional cluster-extent filter: remove clusters < MIN_CLUSTER voxels before everything else
 if (EXTENT) {
-  dir.create(file.path(out, 'zmaps_clusters10plus'), showWarnings = FALSE)
+  dir.create(file.path(out, paste0('zmaps_clusters10plus', SUF)), showWarnings = FALSE)
   for (b in BEH) {
     C <- components(Z[[b]] > 0); n <- tabulate(C[C > 0])
     Z[[b]][C > 0 & !(C %in% which(n >= MIN_CLUSTER))] <- 0
-    writeNIfTI(Z[[b]], file.path(out, 'zmaps_clusters10plus', paste0('zmap_', b)))
+    writeNIfTI(Z[[b]], file.path(out, paste0('zmaps_clusters10plus', SUF), paste0('zmap_', b)))
   }
 }
 
@@ -154,7 +157,7 @@ for (b in BEH) {
       S_MATT = if (nrow(sm)) paste(paste(sub('S-MATT ', '', sm$structure), sm$voxels), collapse = '; ') else 'none',
       CRP_RSTx = sum(rstx[v]),
       XTRACT = paste(with(bd[bd$system == 'XTRACT', ], paste(structure, voxels)), collapse = '; '))
-    fn <- file.path(out, 'figures', paste0(cid, '.png'))
+    fn <- file.path(out, paste0('figures', SUF), paste0(cid, '.png'))
     png(fn, width = 1100, height = 560, res = 130)
     layout(matrix(c(1, 2, 3, 3), 2, byrow = TRUE), heights = c(1, .09)); par(mar = c(0, 0, 1.4, 0), bg = 'black')
     lay <- c(tract_layers, list(list(img = (C == k) * z, type = 'fill', col = hot, zlim = c(0, max(z)))))
@@ -174,26 +177,26 @@ sigv <- lapply(Z, function(z) which(z > 0))
 sets <- list(II = union(sigv$II.FLEX.I, sigv$II.EXT.I), nMVF = union(sigv$nMVF.FLEX.I, sigv$nMVF.EXT.I))
 getset <- function(n) if (n %in% names(sets)) sets[[n]] else sigv[[n]]
 CJCOL <- c('#ff3b30', '#111111', '#ffe600')   # A only red, B only black, both yellow (green = analysed region)
-dir.create(file.path(out, 'conjunctions'), showWarnings = FALSE)
+dir.create(file.path(out, paste0('conjunctions', SUF)), showWarnings = FALSE)
 
 conj_one <- function(a, b, A, B, nm, tag) {
   both <- intersect(a, b)
   img <- ref; img[] <- 0; img[setdiff(a, b)] <- 1; img[setdiff(b, a)] <- 2; img[both] <- 3
   datatype(img) <- 2; bitpix(img) <- 8; img@scl_slope <- 1; img@scl_inter <- 0; img@cal_min <- 0; img@cal_max <- 3
-  writeNIfTI(img, file.path(out, 'conjunctions', paste0('conj_', nm)))
+  writeNIfTI(img, file.path(out, paste0('conjunctions', SUF), paste0('conj_', nm)))
   row <- data.frame(set = tag, comparison = paste(A, 'vs', B), A = A, B = B,
     A_voxels = length(a), B_voxels = length(b), overlap = length(both),
     A_only = length(setdiff(a, b)), B_only = length(setdiff(b, a)), union = length(union(a, b)),
     dice = round(2 * length(both) / (length(a) + length(b)), 3),
     overlap_MNI = if (length(both)) paste(mni(arrayInd(both[1], dim(ref))), collapse = ', ') else '',
-    nifti = paste0('conjunctions/conj_', nm, '.nii.gz'))
+    nifti = paste0('conjunctions', SUF, '/conj_', nm, '.nii.gz'))
   long <- bind_rows(lapply(list(list('overlap', both), list(paste(A, 'only'), setdiff(a, b)), list(paste(B, 'only'), setdiff(b, a))),
     function(p) if (length(p[[2]])) data.frame(set = tag, comparison = paste(A, 'vs', B), part = p[[1]], breakdown(p[[2]]))))
   # figure: up to 4 slices (overlap slices first, then the slices with most voxels); row 2 = 40 mm zoom
   u <- union(a, b); zs <- arrayInd(u, dim(ref))[, 3]
   so <- if (length(both)) unique(arrayInd(both, dim(ref))[, 3]) else integer()
   sl <- sort(head(unique(c(so, as.integer(names(sort(table(zs), decreasing = TRUE))))), 4))
-  fn <- file.path(out, 'figures', paste0('conj_', nm, '.png'))
+  fn <- file.path(out, paste0('figures', SUF), paste0('conj_', nm, '.png'))
   png(fn, width = 340 * length(sl), height = 760, res = 130)
   layout(rbind(matrix(seq_len(2 * length(sl)), 2), 2 * length(sl) + 1), heights = c(1, 1, .12))
   par(mar = c(0, 0, 1.4, 0), bg = 'black')
@@ -237,13 +240,13 @@ cj_figs <- setNames(lapply(cj, `[[`, 'fig'), conj$nifti)
 
 # --- outputs
 unlink(file.path(out, c('summary_maps.csv', 'overlap_SMATT_CRPRST.csv', 'overlap_BNA_XTRACT.csv')))
-write.csv(clusters,  file.path(out, 'clusters_BMfast_p01.csv'), row.names = FALSE)
-write.csv(cl_long,   file.path(out, 'clusters_BMfast_p01_structures_long.csv'), row.names = FALSE)
-write.csv(conj,      file.path(out, 'conjunctions_BMfast_p01.csv'), row.names = FALSE)
-write.csv(conj_long, file.path(out, 'conjunctions_BMfast_p01_structures_long.csv'), row.names = FALSE)
-write.csv(involve,   file.path(out, 'clusters10plus_SMATT_CRPRSTx_involvement.csv'), row.names = FALSE)
+write.csv(clusters,  file.path(out, paste0('clusters_BMfast_', PTAG, '.csv')), row.names = FALSE)
+write.csv(cl_long,   file.path(out, paste0('clusters_BMfast_', PTAG, '_structures_long.csv')), row.names = FALSE)
+write.csv(conj,      file.path(out, paste0('conjunctions_BMfast_', PTAG, '.csv')), row.names = FALSE)
+write.csv(conj_long, file.path(out, paste0('conjunctions_BMfast_', PTAG, '_structures_long.csv')), row.names = FALSE)
+write.csv(involve,   file.path(out, paste0('clusters10plus_SMATT_CRPRSTx_involvement', SUF, '.csv')), row.names = FALSE)
 saveRDS(list(clusters = clusters, cl_long = cl_long, cl_figs = cl_figs, conj = conj, conj_long = conj_long,
-             cj_figs = cj_figs, involve = involve, corr_vox = corr_vox, n_mask = sum(mask), min_cluster = MIN_CLUSTER, min_pct = MIN_PCT, extent = EXTENT,
+             cj_figs = cj_figs, involve = involve, corr_vox = corr_vox, n_mask = sum(mask), min_cluster = MIN_CLUSTER, min_pct = MIN_PCT, extent = EXTENT, p_unc = PUNC, ptag = PTAG, suf = SUF,
              label = LABEL),
         file.path(out, 'report_data.rds'))
 rmarkdown::render('/shared/analysis/vlsm_braincomm_2026/report.Rmd', output_dir = out, output_file = REPORT,
