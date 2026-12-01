@@ -19,3 +19,4 @@ conj*.csv
 *- עותק*
 model.stan
 spike_slab_model.bug
+analysis/**/*.exe

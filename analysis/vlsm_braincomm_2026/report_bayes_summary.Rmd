@@ -1,0 +1,196 @@
+---
+title: "Lesion mapping of index-finger individuation and force"
+subtitle: "Bayesian lesion mapping — step 1 (maps corrected for 41 independent lesion patterns) and step 2 (shared or distinct?)"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    self_contained: true
+params:
+  dir: "."
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+P <- function(f) file.path(params$dir, f)
+img <- function(f) cat(sprintf('\n![](%s)\n\n', knitr::image_uri(P(file.path('figures', f)))))
+b   <- read.csv(P('behavior.csv'))
+mc  <- read.csv(P('multiplicity_counts.csv'))
+cl  <- read.csv(P('clusters_BMfast_bayesM41.csv'))
+cov <- read.csv(P('structure_coverage_bayesM41.csv'))
+ps  <- rbind(read.csv(P('pairs_summary_Q1.csv')), read.csv(P('pairs_summary_Q2.csv')))
+m2  <- read.csv(P('pairs_membership_counts_Q2.csv'))
+mm  <- rbind(read.csv(P('pairs_membership_counts_Q1.csv'))[, names(m2)], m2)
+LAB <- c(II.FLEX.I = 'Individuation, flexion', II.EXT.I = 'Individuation, extension',
+         nMVF.FLEX.I = 'Force, flexion', nMVF.EXT.I = 'Force, extension',
+         II.FLEX = 'Individuation, flexion', II.EXT = 'Individuation, extension', nMVF.EXT = 'Force, extension',
+         II_FLEX = 'Individuation, flexion', II_EXT = 'Individuation, extension', nMVF_FLEX = 'Force, flexion', nMVF_EXT = 'Force, extension')
+QL  <- c(IIflex_vs_IIext = 'Q1: individuation flexion vs extension',
+         IIflex_vs_Fext  = 'Q2a: individuation flexion vs force extension',
+         IIext_vs_Fext   = 'Q2b: individuation extension vs force extension')
+f2  <- function(x) formatC(x, format = 'f', digits = 2)
+big <- function(x) format(x, big.mark = ',')
+```
+
+## Summary
+
+* **Step 1 — where does damage lower each score?** After correction for multiple testing (41 independent lesion patterns), damage in the white matter beneath the **dorsal premotor cortex** — mainly the second branch of the superior longitudinal fasciculus and the PMd and M1 sectors of the corticospinal tract — was linked to poorer **flexion individuation** (`r big(mc$FWER_M41[mc$measure=='II_FLEX'])` voxels) and poorer **extension force** (`r big(mc$FWER_M41[mc$measure=='nMVF_EXT'])` voxels). **Extension individuation** had a small cluster (`r mc$FWER_M41[mc$measure=='II_EXT']` voxels) and **flexion force** none. Most of the extension-force voxels (77 %) lie inside the flexion-individuation map.
+* **Step 2 — are the effects shared or distinct?** For each pair of measures, the most probable pattern where both were affected was a **shared** effect. **No voxel was even probably specific to one measure**, and effects on force without an effect on individuation were especially unlikely: the force territory sits largely inside the individuation territory. How often each pattern occurs across the whole brain could not be estimated with 45 patients.
+
+## What was done
+
+### Cohort
+
+* **`r nrow(b)` patients in the subacute phase after stroke**: `r sum(b$side == "L")` with a left-hemisphere lesion and `r sum(b$side == "R")` with a right-hemisphere lesion. Right-hemisphere lesions were mirrored onto the left hemisphere.
+* Measures (paretic index finger, mean of the two baseline sessions): **individuation** in flexion and extension, and **force** (maximal force relative to the same finger of the non-paretic hand) in flexion and extension.
+* Analysed region: voxels lesioned in at least 10 % and spared in at least 10 % of patients (51,032 voxels), shown as **light green shading** in the figures.
+
+### Step 1 — the Bayesian model, step by step
+
+**1. Patches.** Voxels lesioned in exactly the same patients carry identical information and are analysed once, as a **patch**: the 51,032 voxels form **5,502 patches**. Every voxel receives its patch's result.
+
+**2. One model per patch, four measures together.** For patient *i* and measure *k*:
+
+<div style="margin-left:2em">score<sub>ik</sub> = average<sub>k</sub> + lesion-volume effect<sub>k</sub> × volume<sub>i</sub> + side effect<sub>k</sub> × side<sub>i</sub> − **β<sub>k</sub>** × lesioned<sub>i</sub> + error<sub>ik</sub></div>
+
+* **β<sub>k</sub>** = how many standard deviations lower measure *k* is when the patch is lesioned, compared with patients of the same lesion volume and side whose lesion spares it. **Positive β = damage goes with a poorer score.**
+* Lesion volume and side are taken into account so that voxels inside large lesions do not appear important merely because large lesions lower all scores.
+* The four errors of a patient may be correlated, so the model knows that the measures move together and gives the four effects with their joint uncertainty.
+* Wide prior on β (normal, SD 5), identical for all measures, so results are driven by the data.
+
+**3. What comes out.** For each voxel: the effect size and **pd**, the probability that damage there lowers the score (1 − pd plays the role of a one-sided p-value).
+
+**4. Checks.** All 5,502 patch models converged (R-hat ≤ 1.010, ≥ 508 effective draws, no sampling warnings).
+
+### How strong is the evidence? (step 1)
+
+Neighbouring voxels are damaged in almost the same patients, so they are not independent tests. With 45 patients, the lesions contain **at most 41 independent patterns** (45 patients minus 4 with no lesion in the analysed region), however many voxels are tested. We therefore corrected for **41 independent tests** (Bonferroni): a voxel is reported when **pd > 1 − 0.05/41 = 0.9988** (z > 3.03).
+
+```{r}
+t <- data.frame(Correction = c('False discovery rate (Benjamini–Hochberg, 5 %)', 'Every patch as a separate test (5,502)',
+                               '**41 independent tests (Bonferroni, used here)**'),
+                check.names = FALSE)
+for (m in mc$measure) t[[LAB[[m]]]] <- c(mc$BH_FDR05[mc$measure == m], mc$FWER_M5502[mc$measure == m],
+                                         paste0('**', big(mc$FWER_M41[mc$measure == m]), '**'))
+knitr::kable(t, align = 'lcccc')
+```
+
+Numbers are voxels. Correction for 41 tests is stricter than for the effective number of independent patterns (about 12) and much more lenient than treating every patch as independent.
+
+### Step 2 — shared or distinct? The model, step by step
+
+**1. The question.** For a pair of measures (A and B), each patch can belong to one of four patterns: **null** (damage affects neither), **A only**, **B only**, or **shared** (damage affects both).
+
+**2. The model.** The step-1 effects of all patches (with their uncertainty) are modelled together as a mixture of the four patterns. The model estimates (a) how common each pattern is across the brain and (b) for each voxel, the probability that it belongs to each pattern. An effect counts as present when it is at least 0.2 SD.
+
+**3. Not counting the same patients twice.** Neighbouring patches share most of their patients, so each patch is down-weighted according to its overlap with the others; in total the patches count as about **12 independent pieces of evidence** (sensitivity analysis: 41; same conclusions).
+
+**4. Pairs tested.**
+
+* **Q1** — flexion vs extension individuation.
+* **Q2a** — flexion individuation vs extension force.
+* **Q2b** — extension individuation vs extension force.
+
+Flexion force was not tested: patients were much less impaired in it, and many non-paretic values reached the device ceiling, so it carries little spatial signal.
+
+**5. Checks.** All models converged (R-hat ≤ 1.004, no divergent transitions).
+
+### Reading the figures
+
+* Brain slices are in **radiological convention**: the patient's left hemisphere (where all lesions are) is on the **right side of the image** (R and L are marked).
+* **Blue** = corticospinal tract (S-MATT sectors); **magenta** = cortico-reticulo-spinal tract (CRP-RSTx); **light green** = analysed region.
+* Step 1: **red → yellow** = strength of evidence (z 3.03 to ≥ 4).
+* Step 2: voxels with probability ≥ 0.5 for the pattern; **red → yellow** = shared, **cyan** = first measure only, **gold** = second measure only. An empty row means no voxel reached 0.5 for that pattern.
+
+## Step 1 — maps corrected for 41 independent patterns
+
+```{r, results='asis'}
+img('step1_fwer41.png')
+```
+
+### Clusters
+
+```{r}
+c2 <- cl[cl$main, ]
+knitr::kable(data.frame(Measure = LAB[c2$behavior], Cluster = c2$cluster, Voxels = big(c2$voxels),
+                        `Peak z` = c2$peak_z, `Peak (MNI x, y, z)` = c2$peak_MNI,
+                        `CST sectors (voxels)` = c2$S_MATT, `White-matter tracts, XTRACT (voxels)` = c2$XTRACT,
+                        check.names = FALSE), row.names = FALSE)
+```
+
+### How much of each structure is involved?
+
+Share of the **analysed part** of each structure covered by the significant voxels (structures with ≥ 2 % shown).
+
+```{r}
+v <- cov[cov$clusters == 'all main clusters' & cov$pct_tested >= 2, ]
+knitr::kable(data.frame(Measure = LAB[v$measure], Structure = gsub('_', ' ', v$structure),
+                        `Analysed voxels` = big(v$structure_tested), `Significant voxels` = v$overlap,
+                        `% of analysed part` = v$pct_tested, check.names = FALSE), row.names = FALSE)
+```
+
+## Step 2 — shared or distinct?
+
+### How common is each pattern across the brain?
+
+Median [95 % interval]; weights totalling 12.
+
+```{r}
+s <- ps[ps$weights == 'sum12' & ps$quantity %in% c('p_null', 'share_shared', 'share_A_only', 'share_B_only'), ]
+s$v <- sprintf('%s [%s, %s]', f2(s$median), f2(s$lo95), f2(s$hi95))
+w <- reshape(s[, c('question', 'quantity', 'v')], idvar = 'quantity', timevar = 'question', direction = 'wide')
+names(w) <- c('Quantity', QL[sub('v.', '', names(w)[-1])])
+w$Quantity <- c(p_null = 'Patches with no effect', share_shared = 'Of affected patches: shared',
+                share_A_only = 'Of affected patches: first measure only', share_B_only = 'Of affected patches: second measure only')[w$Quantity]
+knitr::kable(w, row.names = FALSE)
+```
+
+The intervals are almost as wide as possible: with about 12 independent pieces of evidence, the brain-wide frequencies **cannot be estimated** and should not be reported as findings. The informative result is the voxel-level one below.
+
+### Which pattern does each voxel follow?
+
+Voxels where either measure had pd > 0.9 in step 1.
+
+```{r}
+knitr::kable(data.frame(Question = QL[mm$question], Voxels = big(mm$vox_pdA_or_B_90),
+                        `Mean P shared` = f2(mm$mean_shared), `Mean P first only` = f2(mm$mean_A_only),
+                        `Mean P second only` = f2(mm$mean_B_only), `Mean P null` = f2(mm$mean_null),
+                        `Shared > 0.75` = mm$shared_gt75, `First only > 0.75` = mm$A_only_gt75,
+                        `Second only > 0.75` = mm$B_only_gt75, check.names = FALSE), row.names = FALSE)
+```
+
+* **Q1 (individuation, flexion vs extension):** shared is the most probable non-null pattern (267 voxels with P > 0.75). Flexion-only is about twice as probable as extension-only, but never reaches 0.75.
+* **Q2a (flexion individuation vs extension force):** shared is most probable (260 voxels with P > 0.75); individuation-only is plausible (mean 0.22), force-only very unlikely (0.06): **lesions that weaken extension also impair flexion individuation**, but not the reverse.
+* **Q2b (extension individuation vs extension force):** mostly null (0.54), reflecting the weak extension-individuation signal in step 1; no conclusion.
+
+### Maps
+
+#### Q1 — individuation, flexion vs extension
+```{r, results='asis'}
+img('step2_IIflex_vs_IIext.png')
+```
+
+#### Q2a — flexion individuation vs extension force
+```{r, results='asis'}
+img('step2_IIflex_vs_Fext.png')
+```
+
+#### Q2b — extension individuation vs extension force
+```{r, results='asis'}
+img('step2_IIext_vs_Fext.png')
+```
+
+## Text for the manuscript (draft)
+
+**Results.** After correction for the number of independent lesion patterns, lesions of the white matter beneath the dorsal premotor cortex were associated with poorer flexion individuation and poorer extension force, with a small cluster for extension individuation and none for flexion force. Where lesions affected individuation, a shared effect on flexion and extension was the most probable pattern. Lesions that affected extension force also affected flexion individuation, whereas some lesions affected individuation without force; no region showed a direction-specific or a force-specific effect.
+
+## Files
+
+* Step-1 maps: `vlsm_braincomm_2026_min10/bvlsm/maps/z_<measure>_FWER_M41.nii.gz`; full step-1 report: `vlsm_braincomm_2026_min10_bayes/report_bayes_fwer41.html`.
+* Step-2 maps: `bvlsm/maps/pair_<question>_{null,A_only,B_only,shared}.nii.gz` (A = first measure of the pair). Best map to show: `pair_IIflex_vs_Fext_shared`.
+* Tables: `bvlsm/pairs_summary_Q1.csv`, `pairs_summary_Q2.csv`, `pairs_membership_counts_*.csv`.
+* Code: `analysis/vlsm_braincomm_2026/bvlsm/bvlsm.stan` (step 1), `19_multiplicity.R`, `22_pairs.R` + `bvlsm_level2_pairs.stan` (step 2), `23_summary_report.R` + `report_bayes_summary.Rmd` (this report).
+
+## Software
+
+R with Stan (cmdstanr) for model fitting; figures drawn on the SPM152 template; tracts from S-MATT and CRP-RSTx (as in the manuscript) and XTRACT.

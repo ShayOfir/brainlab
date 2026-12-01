@@ -1,0 +1,191 @@
+---
+title: "Lesion mapping of middle-finger individuation and force"
+subtitle: "Bayesian lesion mapping, replication of the index-finger analysis — step 1 (maps corrected for 41 independent lesion patterns) and step 2 (shared or distinct?)"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    self_contained: true
+params:
+  dir: "."
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+P <- function(f) file.path(params$dir, f)
+img <- function(f) cat(sprintf('\n![](%s)\n\n', knitr::image_uri(P(file.path('figures', f)))))
+b   <- read.csv(P('behavior.csv'))
+mc  <- read.csv(P('multiplicity_counts.csv'))
+cl  <- read.csv(P('clusters_BMfast_bayesM41.csv'))
+cov <- read.csv(P('structure_coverage_bayesM41.csv'))
+ps  <- rbind(read.csv(P('pairs_summary_Q1.csv')), read.csv(P('pairs_summary_Q2.csv')))
+m2  <- read.csv(P('pairs_membership_counts_Q2.csv'))
+mm  <- rbind(read.csv(P('pairs_membership_counts_Q1.csv'))[, names(m2)], m2)
+cv  <- read.csv(P('level1_convergence.csv'))
+cd  <- read.csv(P('compare_fwer41_dice.csv')); cx <- read.csv(P('compare_IIflex_Fext_overlap.csv'))
+cp  <- read.csv(P('compare_cluster_peaks.csv')); c2s <- read.csv(P('compare_step2.csv'))
+LAB <- c(II.FLEX.I = 'Individuation, flexion', II.EXT.I = 'Individuation, extension',
+         nMVF.FLEX.I = 'Force, flexion', nMVF.EXT.I = 'Force, extension',
+         II.FLEX = 'Individuation, flexion', II.EXT = 'Individuation, extension', nMVF.EXT = 'Force, extension',
+         II_FLEX = 'Individuation, flexion', II_EXT = 'Individuation, extension', nMVF_FLEX = 'Force, flexion', nMVF_EXT = 'Force, extension')
+QL  <- c(IIflex_vs_IIext = 'Q1: individuation flexion vs extension',
+         IIflex_vs_Fext  = 'Q2a: individuation flexion vs force extension',
+         IIext_vs_Fext   = 'Q2b: individuation extension vs force extension')
+f2  <- function(x) formatC(x, format = 'f', digits = 2)
+big <- function(x) format(x, big.mark = ',')
+fw  <- function(m) mc$FWER_M41[mc$measure == m]
+rh  <- max(ps$rhat, na.rm = TRUE); dv <- sum(unique(ps[, c('question', 'weights', 'divergent')])$divergent)
+mid <- cx[cx$finger != 'index', ]
+```
+
+**Middle finger.** This report repeats, for the **middle finger**, the index-finger analysis (same patients, lesions, patches, weights, models and thresholds). Only the behavioural measures differ. A comparison with the index finger is at the end.
+
+## Summary
+
+* **Step 1 — where does damage lower each score?** After correction for 41 independent lesion patterns, the number of voxels linked to poorer scores was: flexion individuation `r big(fw('II_FLEX'))`, extension individuation `r big(fw('II_EXT'))`, flexion force `r big(fw('nMVF_FLEX'))`, extension force `r big(fw('nMVF_EXT'))`.`r if (!is.na(mid$pct_force_in_II)) sprintf(' Of the extension-force voxels, %s %% lie inside the flexion-individuation map.', mid$pct_force_in_II)`
+* **Step 2 — shared or distinct?** Per-voxel pattern probabilities are in the step-2 table; as for the index finger, the brain-wide frequencies of the patterns cannot be estimated with 45 patients.
+* **Index vs middle — what replicates:**
+    * *Flexion individuation* replicates and is larger: the whole index map lies inside the middle map (Dice `r cd$dice[cd$measure=='II_FLEX']`).
+    * *Extension force* replicates closely (Dice `r cd$dice[cd$measure=='nMVF_EXT']`; peaks within a few mm).
+    * *Force nested in individuation* replicates: `r cx$pct_force_in_II[1]` % (index) and `r cx$pct_force_in_II[2]` % (middle) of extension-force voxels lie inside the flexion-individuation map.
+    * *Step 2* replicates and is stronger: shared is the leading pattern, no voxel is demonstrably specific to one measure, force without individuation is very unlikely.
+* **What does not replicate:** *extension individuation* — the 48-voxel index cluster (SLF II, −35, −21, 35) becomes a large, more dorsal middle-finger cluster (Dice `r cd$dice[cd$measure=='II_EXT']`). The index extension-individuation cluster should therefore be reported cautiously. *Flexion force* gives a small middle-finger cluster (index: none).
+* Larger middle-finger maps despite highly correlated measures (Spearman 0.65–0.87 with the index measures) are compatible with differences in power/variance rather than different anatomy; this was not tested.
+
+## What was done
+
+* **`r nrow(b)` patients** (`r sum(b$side == "L")` left-, `r sum(b$side == "R")` right-hemisphere lesions; right lesions mirrored to the left). `r sum(is.na(b$nMVF.FLEX.M))` patient(s) without non-paretic force (force n = `r sum(!is.na(b$nMVF.FLEX.M))`; missing values are imputed inside the model as for the index finger).
+* Measures (paretic **middle** finger, mean of the two baseline sessions, `pre_kinematics_2.4.26.csv` columns `*.M`): individuation in flexion and extension; force = paretic MVC ÷ non-paretic middle-finger MVC (`MVCData.csv`, Session 4, Paretic 2, Finger 3).
+* **Ceiling:** 10 of 44 non-paretic middle-finger flexion MVC values (23 %) are at the 20 N cap (≥ 19.95 N; index finger by the same rule 11 of 44, 25 %); extension never reaches it.
+* Patches (5,502), analysed region (51,032 voxels) and dependence weights are identical to the index-finger analysis (they depend only on the lesions).
+* **Step 1:** one joint model per patch for the four measures (standardised; log force ratios), adjusted for log lesion volume and side, wide prior (SD 5). Convergence: max R-hat `r sprintf('%.3f', max(cv$rhat))`, min effective draws `r round(min(cv$ess))`, patches with divergent transitions `r sum(cv$div > 0)`.
+* **Correction:** a voxel is reported when pd > 1 − 0.05/41 = 0.9988 (z > 3.03).
+* **Step 2:** two-measure four-pattern mixtures (null / first only / second only / shared; effect ≥ 0.2 SD), weights summing to 12 (main) and 41 (sensitivity). Convergence: max R-hat `r sprintf('%.3f', rh)`, divergent transitions `r dv`.
+* Figures: **radiological convention** (patient left = image right); blue = CST (S-MATT), magenta = CRP-RSTx, light green = analysed region; step 1 red→yellow = z 3.03 to ≥ 4; step 2 voxels with P ≥ 0.5 (red→yellow shared, cyan first only, gold second only).
+
+## Step 1 — maps corrected for 41 independent patterns
+
+```{r}
+t <- data.frame(Correction = c('False discovery rate (Benjamini–Hochberg, 5 %)', 'Every patch as a separate test (5,502)',
+                               '**41 independent tests (Bonferroni, used here)**'), check.names = FALSE)
+for (m in mc$measure) t[[LAB[[m]]]] <- c(mc$BH_FDR05[mc$measure == m], mc$FWER_M5502[mc$measure == m],
+                                         paste0('**', big(mc$FWER_M41[mc$measure == m]), '**'))
+knitr::kable(t, align = 'lcccc')
+```
+
+```{r, results='asis'}
+img('step1_fwer41.png')
+```
+
+### Clusters
+
+```{r}
+c2 <- cl[cl$main, ]
+if (nrow(c2)) knitr::kable(data.frame(Measure = LAB[c2$behavior], Cluster = c2$cluster, Voxels = big(c2$voxels),
+                        `Peak z` = c2$peak_z, `Peak (MNI x, y, z)` = c2$peak_MNI,
+                        `CST sectors (voxels)` = c2$S_MATT, `White-matter tracts, XTRACT (voxels)` = c2$XTRACT,
+                        check.names = FALSE), row.names = FALSE)
+```
+
+### How much of each structure is involved?
+
+Share of the **analysed part** of each structure covered by the significant voxels (structures with ≥ 2 % shown).
+
+```{r}
+v <- cov[cov$clusters == 'all main clusters' & cov$pct_tested >= 2, ]
+if (nrow(v)) knitr::kable(data.frame(Measure = LAB[v$measure], Structure = gsub('_', ' ', v$structure),
+                        `Analysed voxels` = big(v$structure_tested), `Significant voxels` = v$overlap,
+                        `% of analysed part` = v$pct_tested, check.names = FALSE), row.names = FALSE)
+```
+
+## Step 2 — shared or distinct?
+
+### How common is each pattern across the brain?
+
+Median [95 % interval]; weights totalling 12.
+
+```{r}
+s <- ps[ps$weights == 'sum12' & ps$quantity %in% c('p_null', 'share_shared', 'share_A_only', 'share_B_only'), ]
+s$v <- sprintf('%s [%s, %s]', f2(s$median), f2(s$lo95), f2(s$hi95))
+w <- reshape(s[, c('question', 'quantity', 'v')], idvar = 'quantity', timevar = 'question', direction = 'wide')
+names(w) <- c('Quantity', QL[sub('v.', '', names(w)[-1])])
+w$Quantity <- c(p_null = 'Patches with no effect', share_shared = 'Of affected patches: shared',
+                share_A_only = 'Of affected patches: first measure only', share_B_only = 'Of affected patches: second measure only')[w$Quantity]
+knitr::kable(w, row.names = FALSE)
+```
+
+Wide intervals mean the brain-wide frequencies are not estimable; the voxel-level table below is the informative result.
+
+### Which pattern does each voxel follow?
+
+Voxels where either measure had pd > 0.9 in step 1.
+
+```{r}
+knitr::kable(data.frame(Question = QL[mm$question], Voxels = big(mm$vox_pdA_or_B_90),
+                        `Mean P shared` = f2(mm$mean_shared), `Mean P first only` = f2(mm$mean_A_only),
+                        `Mean P second only` = f2(mm$mean_B_only), `Mean P null` = f2(mm$mean_null),
+                        `Shared > 0.75` = mm$shared_gt75, `First only > 0.75` = mm$A_only_gt75,
+                        `Second only > 0.75` = mm$B_only_gt75, check.names = FALSE), row.names = FALSE)
+```
+
+#### Q1 — individuation, flexion vs extension
+```{r, results='asis'}
+img('step2_IIflex_vs_IIext.png')
+```
+
+#### Q2a — flexion individuation vs extension force
+```{r, results='asis'}
+img('step2_IIflex_vs_Fext.png')
+```
+
+#### Q2b — extension individuation vs extension force
+```{r, results='asis'}
+img('step2_IIext_vs_Fext.png')
+```
+
+## Index vs middle finger
+
+### Step 1: voxels surviving correction (41 tests) and overlap of the maps
+
+```{r}
+knitr::kable(data.frame(Measure = LAB[cd$measure], `Index voxels` = big(cd$index_vox), `Middle voxels` = big(cd$other_vox),
+                        `In both` = big(cd$both), Dice = cd$dice, `% of middle map inside index map` = cd$pct_other_in_index,
+                        `% of index map inside middle map` = cd$pct_index_in_other, check.names = FALSE), row.names = FALSE)
+```
+
+Overlap of flexion individuation and extension force **within** each finger:
+
+```{r}
+knitr::kable(data.frame(Finger = cx$finger, `Individuation flexion voxels` = big(cx$II_FLEX), `Force extension voxels` = big(cx$nMVF_EXT),
+                        `In both` = cx$both, Dice = cx$dice, `% of force voxels inside individuation map` = cx$pct_force_in_II,
+                        check.names = FALSE), row.names = FALSE)
+```
+
+Index vs middle maps overlaid (red = index only, cyan = middle only, yellow = both):
+
+```{r, results='asis'}
+img('compare_index_vs_finger.png')
+```
+
+### Cluster peaks (≥ 10 voxels)
+
+```{r}
+knitr::kable(data.frame(Measure = LAB[cp$measure], Finger = cp$finger, Cluster = cp$cluster, Voxels = big(cp$voxels),
+                        `Peak z` = cp$peak_z, `Peak (MNI x, y, z)` = cp$peak_MNI, check.names = FALSE), row.names = FALSE)
+```
+
+### Step 2: per-voxel pattern probabilities
+
+```{r}
+knitr::kable(data.frame(Finger = c2s$finger, Question = QL[c2s$question], Voxels = big(c2s$vox_pdA_or_B_90),
+                        `Mean P shared / first / second / null` = sprintf('%s / %s / %s / %s', f2(c2s$mean_shared), f2(c2s$mean_A_only),
+                                                                         f2(c2s$mean_B_only), f2(c2s$mean_null)),
+                        `Shared > 0.75` = c2s$shared_gt75, `Any "only" > 0.75` = c2s$A_only_gt75 + c2s$B_only_gt75,
+                        check.names = FALSE), row.names = FALSE)
+```
+
+## Files
+
+* Behaviour: `vlsm_braincomm_2026_middle/behavior.csv`.
+* Step-1 / step-2 outputs: `vlsm_braincomm_2026_min10_middle/bvlsm/` (`level1.rds`, `maps/z_<measure>_FWER_M41.nii.gz`, `maps/pair_<question>_<pattern>.nii.gz`, `multiplicity_counts.csv`, `pairs_*.csv`).
+* Code: `analysis/vlsm_braincomm_2026/01_behavior.R` (finger argument), `bvlsm/11_level1.R` (behaviour/finger arguments), `13_maps.R`, `19_multiplicity.R`, `22_pairs.R`, `20_report_prep.R`, `03_report.R`, `21_structure_coverage.R`, `23_summary_report.R`, `24_compare_fingers.R`, this template `report_bayes_summary_middle.Rmd`.

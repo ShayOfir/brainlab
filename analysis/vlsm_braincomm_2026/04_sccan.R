@@ -29,7 +29,7 @@ for (b in BEH) for (s in names(SIZE)) {
                  optimizeSparseness = TRUE,   # choose sparseness by cross-validation
                  validateSparseness = FALSE,  # (TRUE = skip the search and only validate a given sparseness)
                  pThreshold         = 0.05,   # map is returned only if the CV prediction is significant
-                 directionalSCCAN   = TRUE,   # signed weights; positive = lesion -> lower score
+                 directionalSCCAN   = TRUE,   # signed weights; NEGATIVE = lesion -> lower score (checked against the VLSM); summary: 04b_sccan_summary.R
                  robust             = 1,      # rank-transform lesion and behaviour data
                  sparseness.behav   = -0.99,  # single behavioural variable: keep it whole
                  nvecs              = 1,      # one lesion-behaviour component
@@ -42,9 +42,9 @@ for (b in BEH) for (s in names(SIZE)) {
   w  <- as.array(lsm$stat.img)
   rows[[length(rows) + 1]] <- data.frame(
     behavior = b, lesion_size_correction = s, n = sum(ok),
-    optimal_sparseness = if (!is.null(lsm$sccan.bestSparseness)) lsm$sccan.bestSparseness else NA,
-    CV_correlation     = if (!is.null(lsm$sccan.CVcorrelation)) lsm$sccan.CVcorrelation else NA,
-    CV_p               = if (!is.null(lsm$sccan.CVpvalue)) lsm$sccan.CVpvalue else NA,
+    optimal_sparseness = if (!is.null(lsm$optimalSparseness)) lsm$optimalSparseness else NA,
+    CV_correlation     = if (!is.null(lsm$CVcorrelation.stat)) lsm$CVcorrelation.stat else NA,
+    CV_p               = if (!is.null(lsm$CVcorrelation.pval)) lsm$CVcorrelation.pval else NA,
     voxels_positive = sum(w > 0), voxels_negative = sum(w < 0),
     minutes = round(as.numeric(difftime(Sys.time(), t0, units = 'mins')), 1))
   saveRDS(lsm[setdiff(names(lsm), c('stat.img', 'mask.img', 'zmap.img', 'pval.img'))], file.path(dir, 'lsm_info.rds'))

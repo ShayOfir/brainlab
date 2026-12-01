@@ -12,8 +12,9 @@ MIN_PCT <- if (length(a) >= 2) as.numeric(a[2]) else 20
 REPORT  <- if (length(a) >= 3) a[3] else 'report.html'
 EXTENT  <- if (length(a) >= 4) as.logical(a[4]) else FALSE   # TRUE: drop clusters < MIN_CLUSTER voxels from every map (cluster-extent filter)
 PUNC    <- if (length(a) >= 5) as.numeric(a[5]) else 0.01   # uncorrected threshold of the maps to report
-PTAG    <- paste0('p', sub('^0\\.', '', format(PUNC)))      # p01, p005 (file names)
-SUF     <- if (PUNC == 0.01) '' else paste0('_', PTAG)      # folder/file suffix so p-thresholds do not overwrite each other
+PTAG    <- if (length(a) >= 7) a[7] else paste0('p', sub('^0\\.', '', format(PUNC)))      # p01, p005 (file names); 7th arg overrides
+RMD     <- if (length(a) >= 6) a[6] else '/shared/analysis/vlsm_braincomm_2026/report.Rmd'   # 6th arg: alternative report template
+SUF     <- if (PUNC == 0.01 && length(a) < 7) '' else paste0('_', PTAG)      # folder/file suffix so p-thresholds do not overwrite each other
 A   <- '/shared/Templates_Atlases'
 rd  <- function(f) readNIfTI(f, reorient = FALSE)
 BEH <- c('II.FLEX.I', 'II.EXT.I', 'nMVF.FLEX.I', 'nMVF.EXT.I')
@@ -193,7 +194,9 @@ conj_one <- function(a, b, A, B, nm, tag) {
   long <- bind_rows(lapply(list(list('overlap', both), list(paste(A, 'only'), setdiff(a, b)), list(paste(B, 'only'), setdiff(b, a))),
     function(p) if (length(p[[2]])) data.frame(set = tag, comparison = paste(A, 'vs', B), part = p[[1]], breakdown(p[[2]]))))
   # figure: up to 4 slices (overlap slices first, then the slices with most voxels); row 2 = 40 mm zoom
-  u <- union(a, b); zs <- arrayInd(u, dim(ref))[, 3]
+  u <- union(a, b)
+  if (!length(u)) return(list(row = row, long = long, fig = NULL))   # both maps empty: no figure
+  zs <- arrayInd(u, dim(ref))[, 3]
   so <- if (length(both)) unique(arrayInd(both, dim(ref))[, 3]) else integer()
   sl <- sort(head(unique(c(so, as.integer(names(sort(table(zs), decreasing = TRUE))))), 4))
   fn <- file.path(out, paste0('figures', SUF), paste0('conj_', nm, '.png'))
@@ -249,5 +252,5 @@ saveRDS(list(clusters = clusters, cl_long = cl_long, cl_figs = cl_figs, conj = c
              cj_figs = cj_figs, involve = involve, corr_vox = corr_vox, n_mask = sum(mask), min_cluster = MIN_CLUSTER, min_pct = MIN_PCT, extent = EXTENT, p_unc = PUNC, ptag = PTAG, suf = SUF,
              label = LABEL),
         file.path(out, 'report_data.rds'))
-rmarkdown::render('/shared/analysis/vlsm_braincomm_2026/report.Rmd', output_dir = out, output_file = REPORT,
+rmarkdown::render(RMD, output_dir = out, output_file = REPORT,
                   params = list(dir = out), quiet = TRUE)
