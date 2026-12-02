@@ -260,7 +260,8 @@ compute_CST_LL <- function(lesion, CST_atlases, thres = 0.5, side = 'L',
 compute_ROI_lesion_load <- function(atlas, lesion, thres = 0.5) {
   require(dplyr)
 
-  if (sum(lesion > 0) != sum(lesion > thres)) {
+  les_vals <- get_image_data(lesion)
+  if (sum(les_vals > 0) != sum(les_vals > thres)) {
     lesion <- thres.lesion(lesion, thres)
   }
 

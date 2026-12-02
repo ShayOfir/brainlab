@@ -166,7 +166,9 @@ deskull.brain <- function (x, ct.op = TRUE, fraq = 0.4, more.opts)
         x = x + extra9 #dark + bright + boostedMidRange
         x[x>3000] = 100 #Remove bone
         #save to file
-        wn(x,"tmp")
+        tmp.in <- tmp_nii("bet_in")
+        tmp.out <- tmp_nii("bet_out")
+        wn(x, tmp.in)
         # run BET
         if (missing(fraq))
           {
@@ -177,19 +179,22 @@ deskull.brain <- function (x, ct.op = TRUE, fraq = 0.4, more.opts)
             more.opts = " -v"
           }
         op.str <- paste0(" -f ",fraq," ",more.opts)
-        fslbet(infile="tmp.nii.gz", outfile = 'ds.tmp.nii.gz', opts=op.str,retimg = FALSE)
-        y <- rn('ds.tmp.nii.gz')
+        fslbet(infile=tmp.in, outfile = tmp.out, opts=op.str,retimg = FALSE)
+        y <- rn(tmp.out)
+        unlink(c(tmp.in, tmp.out))
     }
     else
     {
-      wn(x,"tmp")
+      tmp.in <- tmp_nii("bet_in")
+      wn(x, tmp.in)
       if (missing(fraq))
       {
         fraq = 0.5
       }
       if (missing(more.opts)){more.opts = " -v"}
       op.str <- paste0(" -f ",fraq," ",more.opts)
-      y = fslbet("tmp.nii.gz",betcmd="bet",retimg = T,opts = op.str)
+      y = fslbet(tmp.in,betcmd="bet",retimg = T,opts = op.str)
+      unlink(tmp.in)
     }
 
     return(y)
@@ -248,10 +253,7 @@ norm.brain <- function (patient.folder,
 		cat(sprintf("Loading ANALYZE files: brain = %s, lesion = %s...\n",x.fname,roi.fname))
 		x <- flp(fslr::fslroi (file = x.fname)) #This methods was the only to work. Equivalently, use "crop" tool from 'fsleyes' GUI
 		roi <- flp(fslr::fslroi(file = roi.fname))
-		#Save Temporary files
-		wn(x,"x") 
-		wn(roi,"lesion")
-	
+
 
     }
     else
@@ -273,7 +275,6 @@ norm.brain <- function (patient.folder,
        ds.x <- x
 
     }
-    wn(ds.x,"ds.x")
 
     #3. Register brain image and lesion to template
     #3.a. Realign brain image and lesion
@@ -363,26 +364,30 @@ norm.brain.and.lesion <- function(x, template, lesion, out.file, method)
     require(oro.nifti)
     require(extrantsr)
 
-    wn(x,"tmp.x")
-    wn(template,"tmp.template")
+    tmp.x <- tmp_nii("reg_x")
+    tmp.template <- tmp_nii("reg_template")
+    out.fname <- tmp_nii(basename(out.file))
+    wn(x, tmp.x)
+    wn(template, tmp.template)
     out <- list()
-    
+
     if (!missing(lesion))
     {
-        wn(lesion,"tmp.lesion")
-        n.lesion.fname = paste0(out.file,"_lesion.nii.gz")
-        ants_regwrite(filename="tmp.x.nii.gz", outfile=paste0(out.file,".nii.gz"), retimg = F,template.file="tmp.template.nii.gz", other.files="tmp.lesion.nii.gz", other.outfiles=n.lesion.fname, typeofTransform = method) 
-        n.lesion <- rn(n.lesion.fname)
-        out$n.lesion <- n.lesion
-        out$n.x <- rn(out.file)
-        return(out)
+        tmp.lesion <- tmp_nii("reg_lesion")
+        wn(lesion, tmp.lesion)
+        n.lesion.fname = sub("\\.nii\\.gz$", "_lesion.nii.gz", out.fname)
+        ants_regwrite(filename=tmp.x, outfile=out.fname, retimg = F,template.file=tmp.template, other.files=tmp.lesion, other.outfiles=n.lesion.fname, typeofTransform = method)
+        out$n.lesion <- rn(n.lesion.fname)
+        out$n.x <- rn(out.fname)
+        unlink(c(tmp.lesion, n.lesion.fname))
     }
     else {
-       ants_regwrite(filename="tmp.x.nii.gz", outfile=paste0(out.file,".nii.gz"), retimg = F,template.file="tmp.template.nii.gz",  typeofTransform = method) 
-       out$n.x <- rn(out.file)
+       ants_regwrite(filename=tmp.x, outfile=out.fname, retimg = F,template.file=tmp.template,  typeofTransform = method)
+       out$n.x <- rn(out.fname)
        out$n.lesion <- NULL
     }
-        
+    unlink(c(tmp.x, tmp.template, out.fname))
+    return(out)
 }
 
 heal.brain <- function (x, lesion, out.file, smooth.factor = 1.5)
@@ -412,7 +417,7 @@ heal.brain <- function (x, lesion, out.file, smooth.factor = 1.5)
             smooth.factor = 3; #Default
         }
     if (smooth.factor > 0){
-            x.sm = smooth_image(x, sigma = 3, verbose = TRUE)
+            x.sm = smooth_image(x, sigma = smooth.factor, verbose = TRUE)
     }
     else {
        x.sm = x #Don't smooth
@@ -449,6 +454,7 @@ overlay_lesions <- function (behavior_df, folder, fn_out, subject_column = 'pcod
     if (is.null(which_side)){
         which_side <- c('L','R')
     }
+    cohort <- df
     if (!(is.null(side_column))){
         cohort <- df[df[[side_column]] %in% which_side,]
     }
@@ -468,7 +474,7 @@ overlay_lesions <- function (behavior_df, folder, fn_out, subject_column = 'pcod
     for (k in 2:length(xx)){
 		sum.x <- sum.x + xx[[k]]
 		if (interim){
-			wn(x = sum.x, nam = paste0(fn_out,df[[subject_column]][k])) #This command is used for tracking the overlay, so one can identify images with wrong side labels
+			wn(x = sum.x, nam = paste0(fn_out,cohort[[subject_column]][k])) #This command is used for tracking the overlay, so one can identify images with wrong side labels
 		}
     }
 
@@ -505,7 +511,7 @@ flip_lesions <- function(behavior_fn, folder, subject_column = 'pcode', side_col
 					else
 					{
 						cat(sprintf('Patient %s: no need to flip (side = %s), copying only...\n',cohort[[subject_column]][p],cohort[[side_column]][p]))
-						system(paste('cp -v ',fn,dest_folder))
+						file.copy(fn, paste0(out.fn, '.nii.gz'), overwrite = TRUE)
 						
 					}
 			}

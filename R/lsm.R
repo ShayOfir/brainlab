@@ -3,7 +3,7 @@
 
 # ------- Lesion Symptom Mapping -------------------------------------------------
 
-get_subj_threshold <- function(minSubjectPerVoxel){
+get_subj_threshold <- function(minSubjectPerVoxel, n_lesions = NULL){
     if (!is.numeric(minSubjectPerVoxel) & is.character(minSubjectPerVoxel)) 
 	{#2 # input is percentage
         if (! grepl('%', minSubjectPerVoxel) ) stop('minSubjectPerVoxel set as character with no % symbol, switch to numeric for exact number of subjects.')
@@ -12,7 +12,8 @@ get_subj_threshold <- function(minSubjectPerVoxel){
 	else if (is.numeric(minSubjectPerVoxel))
 	{ #2
 		# user defined exact subject number
-		thresholdPercent = minSubjectPerVoxel / length(lesions.list)
+		if (is.null(n_lesions)) stop('n_lesions is needed when minSubjectPerVoxel is a number of subjects.')
+		thresholdPercent = minSubjectPerVoxel / n_lesions
 	}#2
 
     return(thresholdPercent)
@@ -84,7 +85,7 @@ load_lesions <- function(behavior, folder, subject_column = 'pcode', lesion_thre
         else if (is(mask, "nifti")){
             mask <- oro2ants(mask) #convert to ANTs image
         }
-        else if (!is(mask, "ansImage")){
+        else if (!is(mask, "antsImage")){
             show_info('Mask must be either a NIfTI object or a path to a NIfTI file.',verbose)
             mask <- NULL
         }
@@ -133,7 +134,7 @@ compute_patchinfo <- function(lesions_list, minSubjectsPerVoxel = '10%' , verbos
 
 
     #convert minSubjectsPerVoxel into thresholdPercent:
-    thresholdPercent <- get_subj_threshold(minSubjectsPerVoxel)
+    thresholdPercent <- get_subj_threshold(minSubjectsPerVoxel, n_lesions = length(lesions_list))
 
     # compute average map
     avgles = antsAverageImages(lesions_list, verbose=FALSE) #average lesion
@@ -213,7 +214,7 @@ invoke_lesymap_method <- function(method, patchinfo,  behavior_data, multipleCom
 
   if (method == 'BMfast'){
       #browser()
-      lsm <- lsm_BMfast(lesmat = lesmat,
+      lsm <- LESYMAP::lsm_BMfast(lesmat = lesmat,
          behavior = behavior_data,
          FWERperm = (multipleComparison == 'FWERperm'),
          pThreshold = pThreshold,
@@ -222,20 +223,21 @@ invoke_lesymap_method <- function(method, patchinfo,  behavior_data, multipleCom
          showInfo = verbose)
    }
     else if (method == 'regresfast'){
-      lsm <- lsm_regresfast(lesmat, behavior,
+      lsm <- LESYMAP::lsm_regresfast(lesmat, behavior_data,
                            FWERperm = (multipleComparison=='FWERperm'), nperm=nperm, pThreshold=pThreshold,
                              cPerm=(multipleComparison=='clusterPerm'), voxindx=voxindx, samplemask=voxmask,
                            showInfo=verbose)
-      
-
     } else if (method == 'chisq'){
-      lsm <- lsm_chisq(lesmat, behavior, runPermutations = FALSE)
+      lsm <- LESYMAP::lsm_chisq(lesmat, behavior_data, runPermutations = FALSE)
     } else if (method == 'chisqPerm'){
-       lsm <- lsm_chisq(lesmat, behavior, runPermutations = TRUE, nperm=nperm)
-    } 
+       lsm <- LESYMAP::lsm_chisq(lesmat, behavior_data, runPermutations = TRUE, nperm=nperm)
+    } else {
+       stop(sprintf('Unknown method "%s". Available: %s', method, paste(LESYMAP_methods, collapse = ', ')))
+    }
+    return(lsm)
 }
 
-perform_VLSM_analysis <- function(patchinfo, mask, behavior, analysis_record, output_dir, verbose)
+perform_VLSM_analysis <- function(patchinfo, mask, behavior, analysis_record, output_dir, verbose, subject_column = 'pcode')
 {
   # instructions contain:
   # idv_levels: independent variable levels (apart from lesion) a list of strings which correspond to column names. NULL = only lesion 
@@ -290,7 +292,7 @@ perform_VLSM_analysis <- function(patchinfo, mask, behavior, analysis_record, ou
     }
 
     # subset the behavior table to only include the specified behaviors:
-    behavior_data <- behavior %>% select(all_of(c('pcode',subset_behaviors)))
+    behavior_data <- behavior %>% dplyr::select(dplyr::all_of(c(subject_column, subset_behaviors)))
 
     # check if there are any rows in the behavior data:
     if (nrow(behavior_data) == 0){
@@ -374,7 +376,7 @@ prepare_results <- function(lsm, patchinfo, multipleComparison, mask, analysis_r
         if (multipleComparison != 'none') show_info(paste('Correcting p-values:',multipleComparison,'...'), verbose)
         pvalue.adj = p.adjust(pvalue, method = as.character(multipleComparison))
         statistic[pvalue.adj>=pThreshold] = 0
-        if (haszscore) zscore[pvalue.adj>pThreshold] = 0
+        if (haszscore) zscore[pvalue.adj>=pThreshold] = 0
       } else {
         pvalue.adj = pvalue
       }
@@ -479,10 +481,18 @@ perform_LSM_for_cohort <- function(behavior,
                           lesion_threshold = lesion_threshold,
                           mask = pre_mask,
                           verbose = verbose)
-  
 
+  # keep only patients with a lesion, in the same order as the lesion list
+  # (otherwise lesion rows and behaviour scores would be misaligned)
+  ids <- as.character(behavior[[subject_column]])
+  missing_ids <- setdiff(ids, names(lesions))
+  if (length(missing_ids) > 0) {
+    warning(sprintf('%d patient(s) without a lesion file were excluded: %s',
+                    length(missing_ids), paste(missing_ids, collapse = ', ')))
+  }
+  behavior <- behavior[match(names(lesions), ids), , drop = FALSE]
 
-  #2.  Compute patch-info 
+  #2.  Compute patch-info
   patch_info_list <- compute_patchinfo(lesions, minSubjectsPerVoxel = minSubjectsPerVoxel, verbose = verbose)
   patchinfo <- patch_info_list$patchinfo
   mask <- patch_info_list$mask
@@ -493,30 +503,23 @@ perform_LSM_for_cohort <- function(behavior,
     show_info(paste('Performing analysis:', parse_analysis_record(analysis_record)), verbose)
     # check if dependent variables (dv) are provided, if yes, overide them in an analysis record:
     
-    analysis_record$dv <- dv
-        
-    # Perform the VLSM analysis
+    if (!is.null(dv)) analysis_record$dv <- dv
+    # dv given in the analysis plan as one string: "a;b;c"
+    if (length(analysis_record$dv) == 1) {
+      analysis_record$dv <- trimws(strsplit(as.character(analysis_record$dv), ';', fixed = TRUE)[[1]])
+    }
 
+    # Perform the VLSM analysis (results are saved per outcome inside)
     lsm <- perform_VLSM_analysis(
       patchinfo = patchinfo,
       mask = mask,
       behavior = behavior,
       analysis_record = analysis_record,
       output_dir = output_dir,
-      verbose = verbose
+      verbose = verbose,
+      subject_column = subject_column
     )
 
-    # Prepare the results and save them
-    output <- prepare_results(
-      lsm = lsm,
-      patchinfo = patchinfo,
-      multipleComparison = analysis_record$multipleComparison,
-      mask = mask,
-      analysis_record = analysis_record,
-      output_dir = folder,
-      verbose = verbose
-    )
-      
     # Create clusters report
   #   cat(sprintf('Computing clusters for single behavior: %s... ',filt.behave[zmp.indx]))
 	# report.clusters (zmap = rn(paste0(input.folder,'/',zmp)), conjunction.map = FALSE, z.threshold = zthreshold[zmp.indx], out.fn = paste0(output.folder,filt.behave[zmp.indx],'_clusters.csv'), atlases = atlas.list)

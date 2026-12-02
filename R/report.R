@@ -14,9 +14,10 @@ invoke.fsl.cluster <- function (zmap, z.threshold)
 	}
 	else
 	{
-	wn(zmap,'tmp.zmap')
-	
-	clust <- fsl_cluster('tmp.zmap',threshold = z.threshold) #fslr package
+	tmp.zmap <- tmp_nii('zmap')
+	wn(zmap, tmp.zmap)
+
+	clust <- fsl_cluster(tmp.zmap,threshold = z.threshold) #fslr package
 	tab <- read_cluster_table(clust$outfile) #flsr package
 	
 	if (dim(tab)[1] <= 15) {
@@ -203,5 +204,41 @@ report.clusters <- function (zmap, z.threshold, atlases, conjunction.map = F, ou
 		
 	
 	return (out)
+}
+
+# Ported from C:\Scripts\Docker\Shared\pipeline_cont4mat.r (legacy pipeline):
+# parses the table written by fslr::fsl_cluster and converts peak voxels to MNI.
+retrieve.clusters <- function (tab, zmap) 
+{
+ #tab is a table created by read_cluster_table
+ require(oro.nifti)
+ #1. cut the relevant lines
+ max.lines <- dim(tab)[1]
+ offset = 16 #For some reason or bug in fslr, this is first line with information
+ tab2 <- tab[offset:max.lines,]
+ vars.out <- c('Cluster.Index','Max.X','Max.Y','Max.Z','Max.Value','nVoxels')
+ #browser()
+ nRows <- dim(tab2)[1] #Number of informative lines
+ vars.in.names <- c('Cluster.Index','nVoxels','Max.Value','Max.X','Max.Y','Max.Z','COG.X','COG.Y','COG.Z')
+ 
+ names(tab2) <- vars.in.names
+ L <- length(vars.out)
+ tab.out <- as.data.frame(matrix(nrow = nRows, ncol = L))
+ names(tab.out) <- vars.out
+ 
+ for (r in 1:nRows){
+		
+		tab.out[['Cluster.Index']][r] <- tab2[['Cluster.Index']][r]
+		tab.out[['nVoxels']][r] <- tab2[['nVoxels']][r]
+		tab.out[['Max.Value']][r] <- tab2[['Max.Value']][r]
+		coor <- c(tab2$Max.X[r], tab2$Max.Y[r], tab2$Max.Z[r])
+		tcoor <- oro.nifti::translateCoordinate (i = coor, nim = zmap)
+		tab.out[['Max.X']][r] <- tcoor[1]
+		tab.out[['Max.Y']][r] <- tcoor[2]
+		tab.out[['Max.Z']][r] <- tcoor[3]
+		
+	}
+	
+	return(tab.out)
 }
 

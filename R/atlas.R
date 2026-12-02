@@ -13,24 +13,20 @@ load.atlas <- function(atlas.name, temp.op="atlas"){
 
     require(oro.nifti)
     atlas <- list()
-    fnames <- NULL
-    path = atlas.and.templates.folder    
-	fnames <- retrieve.atlas.files(atlas.name)
-    
-    if (!is.null(fnames)){
+    fnames <- retrieve.atlas.files(atlas.name)
+
+    if (length(fnames) > 0 && nrow(fnames) > 0){
         atlas$name <- atlas.name
-        
-       
-        atlas$LUT = read.csv(paste0(path,fnames$LUT.file),header = TRUE) 
+        atlas$LUT = read.csv(atlas_file(fnames$LUT.file), header = TRUE)
 		if (temp.op == "atlas")
         {
-			atlas$template = rn(paste0(path,fnames$template.file))
-			atlas$img <- readNIfTI (paste0(path,fnames$image.file),reorient = F)
+			atlas$template = rn(atlas_file(fnames$template.file))
+			atlas$img <- readNIfTI (atlas_file(fnames$image.file),reorient = F)
 		}
 		else
 		{
-			atlas$template <- rn(paste0(path,"/scct_stripped.nii")) 
-			atlas$img <- readNIfTI (paste0(path,fnames$image.file.for.scct),reorient = F)
+			atlas$template <- rn(atlas_file("scct_stripped.nii"))
+			atlas$img <- readNIfTI (atlas_file(fnames$image.file.for.scct),reorient = F)
 		}
     }
 
@@ -50,8 +46,7 @@ retrieve.atlas.files <- function (atlas.name){
 	require(oro.nifti)
 	
 	
-	path <- atlas.and.templates.folder
-	atlas.df <- read.csv (file = paste0(path,'atlas_list.csv'),header = T)
+	atlas.df <- read.csv (file = atlas_file('atlas_list.csv'), header = T, stringsAsFactors = FALSE)
 	query <- atlas.df[atlas.df$atlas.name == atlas.name,]
 	if (plyr::empty(query)){
 		cat(sprintf ("Atlas named %s was not found in atlas lists. Please update ./Templates_Atlases/atlas_list.csv.\n",atlas.name))
@@ -72,8 +67,7 @@ atlas_list <- function()
     #Returns:
     #   list of atlases
 	cat(sprintf('\n'))
-	path <- atlas.and.templates.folder
-	atlas.df <- read.csv (file = paste0(path,'atlas_list.csv'),header = T)
+	atlas.df <- read.csv (file = atlas_file('atlas_list.csv'), header = T, stringsAsFactors = FALSE)
 	for (nm in atlas.df$atlas.name){
 		cat(sprintf('%s \n',nm))
 	}
@@ -92,14 +86,14 @@ report.ROIs <- function (atlas, n.lesion, thres = 0.5, q.thres = NA, out.file){
     if (!is.na(q.thres))
         {
             if (q.thres >=0 && q.thres <= 1)
-                {thres = as.numeric(quantile(c(n.lesion[n.lesion>0]) > 0,q.thres))}                
+                {thres = as.numeric(stats::quantile(c(n.lesion[n.lesion>0]), q.thres))}
         }
-    #cat(sprintf("Using threshold = %1.3f",thres))
-	
+
     roi.df = data.frame(index = c(atlas.img[n.lesion > 0]),roi = c(n.lesion[n.lesion>0]))
-    #label_sums = ddply(.data=roi.df, .variables =  .(index),.fun =  summarize, sum_roi = sum(roi), sum_roi_thresh =sum(roi.df$roi > thres))
-    eval(parse(text=paste0(" label_sums = plyr::ddply(.data=roi.df, .variables =  .(index),.fun =  summarize, nVoxelsAbove0 = sum(roi>0), nVoxelsAboveThres =sum(roi 
-           > ",as.character(thres),"))"))) 
+    label_sums <- roi.df %>%
+      dplyr::group_by(index) %>%
+      dplyr::summarise(nVoxelsAbove0 = sum(roi > 0), nVoxelsAboveThres = sum(roi > thres)) %>%
+      as.data.frame()
     label_sums = merge (label_sums, atlas.LUT, by="index") 
     sums = label_sums
     label_sums$Label <- label_sums$index <- NULL 
