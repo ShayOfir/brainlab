@@ -1,0 +1,3 @@
+# Exports every function whose name starts with a letter (dot-prefixed helpers stay internal).
+exportPattern("^[[:alpha:]]")
+importFrom(dplyr, "%>%")

@@ -1,0 +1,41 @@
+Package: brainlab
+Title: Lesion Pre-Processing, Lesion Load and Lesion-Symptom Mapping
+Version: 0.2.0.9000
+Authors@R:
+    person("Shay", "Ofir-Geva", role = c("aut", "cre"),
+           email = "shinofir@gmail.com")
+Description: Tools for stroke lesion imaging: conversion of ANALYZE images to
+    NIfTI, CT/MRI skull stripping and normalisation to a template, lesion
+    healing and flipping, lesion overlap maps, atlas-based region reports,
+    corticospinal-tract lesion load (Williamson et al. 2026 method), and
+    voxel-based lesion-symptom mapping through LESYMAP.
+License: GPL-3
+Encoding: UTF-8
+Depends:
+    R (>= 3.6)
+Imports:
+    oro.nifti,
+    neurobase,
+    fslr,
+    extrantsr,
+    ANTsR,
+    LESYMAP,
+    dplyr,
+    tidyr,
+    purrr,
+    plyr,
+    pracma,
+    rlang,
+    stringr,
+    methods,
+    stats,
+    tools,
+    utils
+Suggests:
+    testthat (>= 3.0.0)
+Remotes:
+    ANTsX/ANTsR,
+    muschellij2/extrantsr,
+    dorianps/LESYMAP
+Config/testthat/edition: 3
+RoxygenNote: 7.1.2

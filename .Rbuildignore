@@ -1,0 +1,8 @@
+^dev$
+^data-raw$
+^Templates_Atlases$
+^analysis$
+^run_.*\.bat$
+^\.gitattributes$
+^README\.md$
+^code$
